@@ -327,7 +327,8 @@ describe('PlaygroundService key encryption migration (Savitura/Savitools#206)', 
 
     // legacyDecrypt would normally need a real AES-GCM ciphertext; stub it
     // out so this test focuses purely on the version-detection/upgrade path.
-    (service as any).legacyDecrypt = jest.fn().mockReturnValue('plaintext-api-key');
+    // (It now lives on PlaygroundApiKeyService, exposed via the facade.)
+    (service as any).apiKeyService.legacyDecrypt = jest.fn().mockReturnValue('plaintext-api-key');
 
     const keys = await service.listKeys('user-1');
 

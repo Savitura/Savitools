@@ -19,14 +19,22 @@ import { SaveApiKeyDto } from './dto/save-api-key.dto';
 import { UpdateApiKeyDto } from './dto/update-api-key.dto';
 import { ImportProviderDto, RenameProviderDto } from './dto/import-provider.dto';
 import { ApiKeyProvider } from './entities/api-key.entity';
-import { PlaygroundService } from './playground.service';
+import { PlaygroundSpecService } from './playground-spec.service';
+import { PlaygroundProxyService } from './playground-proxy.service';
+import { PlaygroundApiKeyService } from './playground-api-key.service';
+import { PlaygroundHistoryService } from './playground-history.service';
 
 @ApiTags('playground')
 @ApiCookieAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('playground')
 export class PlaygroundController {
-  constructor(private readonly playgroundService: PlaygroundService) {}
+  constructor(
+    private readonly specService: PlaygroundSpecService,
+    private readonly proxyService: PlaygroundProxyService,
+    private readonly apiKeyService: PlaygroundApiKeyService,
+    private readonly historyService: PlaygroundHistoryService,
+  ) {}
 
   @Get('spec/:provider')
   @ApiOperation({ summary: 'Fetch and cache an OpenAPI spec for a provider' })
@@ -34,7 +42,7 @@ export class PlaygroundController {
   @ApiResponse({ status: 200, description: 'OpenAPI spec retrieved' })
   @ApiResponse({ status: 404, description: 'Provider spec not found' })
   async getSpec(@Param('provider') provider: ApiKeyProvider) {
-    const spec = await this.playgroundService.getSpec(provider);
+    const spec = await this.specService.getSpec(provider);
     return { provider, spec };
   }
 
@@ -43,7 +51,7 @@ export class PlaygroundController {
   @ApiResponse({ status: 200, description: 'Proxied request successful' })
   @ApiResponse({ status: 400, description: 'Invalid proxy request' })
   async proxy(@CurrentUser() user: { id: string }, @Body() dto: ProxyRequestDto) {
-    return this.playgroundService.proxyRequest(user.id, dto);
+    return this.proxyService.proxyRequest(user.id, dto);
   }
 
   @Post('keys')
@@ -51,14 +59,14 @@ export class PlaygroundController {
   @ApiResponse({ status: 201, description: 'API key saved successfully' })
   @ApiResponse({ status: 400, description: 'Invalid API key data' })
   async saveKey(@CurrentUser() user: { id: string }, @Body() dto: SaveApiKeyDto) {
-    return this.playgroundService.saveKey(user.id, dto);
+    return this.apiKeyService.saveKey(user.id, dto);
   }
 
   @Get('keys')
   @ApiOperation({ summary: 'List stored API keys (masked)' })
   @ApiResponse({ status: 200, description: 'API keys retrieved' })
   async listKeys(@CurrentUser() user: { id: string }) {
-    return this.playgroundService.listKeys(user.id);
+    return this.apiKeyService.listKeys(user.id);
   }
 
   @Put('keys/:id')
@@ -71,7 +79,7 @@ export class PlaygroundController {
     @Param('id') id: string,
     @Body() dto: UpdateApiKeyDto,
   ) {
-    return this.playgroundService.updateKey(id, user.id, dto);
+    return this.apiKeyService.updateKey(id, user.id, dto);
   }
 
   @Delete('keys/:id')
@@ -80,7 +88,7 @@ export class PlaygroundController {
   @ApiResponse({ status: 204, description: 'API key deleted successfully' })
   @ApiResponse({ status: 404, description: 'API key not found' })
   async deleteKey(@CurrentUser() user: { id: string }, @Param('id') id: string) {
-    await this.playgroundService.deleteKey(id, user.id);
+    await this.apiKeyService.deleteKey(id, user.id);
     return { success: true };
   }
 
@@ -89,14 +97,14 @@ export class PlaygroundController {
   @ApiResponse({ status: 201, description: 'Provider imported successfully' })
   @ApiResponse({ status: 400, description: 'Invalid OpenAPI document or key' })
   async importProvider(@CurrentUser() user: { id: string }, @Body() dto: ImportProviderDto) {
-    return this.playgroundService.importProvider(user.id, dto);
+    return this.apiKeyService.importProvider(user.id, dto);
   }
 
   @Get('providers')
   @ApiOperation({ summary: 'List all providers for the current user' })
   @ApiResponse({ status: 200, description: 'Providers retrieved' })
   async listProviders(@CurrentUser() user: { id: string }) {
-    return this.playgroundService.listProviders(user.id);
+    return this.apiKeyService.listProviders(user.id);
   }
 
   @Put('providers/:id/rename')
@@ -109,7 +117,7 @@ export class PlaygroundController {
     @Param('id') id: string,
     @Body() dto: RenameProviderDto,
   ) {
-    return this.playgroundService.renameProvider(id, user.id, dto);
+    return this.apiKeyService.renameProvider(id, user.id, dto);
   }
 
   @Delete('providers/:id')
@@ -118,7 +126,7 @@ export class PlaygroundController {
   @ApiResponse({ status: 204, description: 'Provider deleted successfully' })
   @ApiResponse({ status: 404, description: 'API key not found' })
   async deleteProvider(@CurrentUser() user: { id: string }, @Param('id') id: string) {
-    await this.playgroundService.deleteProvider(id, user.id);
+    await this.apiKeyService.deleteProvider(id, user.id);
     return { success: true };
   }
 
@@ -126,7 +134,7 @@ export class PlaygroundController {
   @ApiOperation({ summary: 'List past proxied requests for the current user' })
   @ApiResponse({ status: 200, description: 'Request history retrieved' })
   async listHistory(@CurrentUser() user: { id: string }, @Query() query: ListHistoryDto) {
-    return this.playgroundService.listHistory(user.id, query);
+    return this.historyService.listHistory(user.id, query);
   }
 
   @Get('history/diff')
@@ -143,7 +151,7 @@ export class PlaygroundController {
     if (!a || !b) {
       throw new BadRequestException('Both "a" and "b" history entry IDs are required');
     }
-    const diff = await this.playgroundService.diffHistory(a, b, user.id);
+    const diff = await this.historyService.diffHistory(a, b, user.id);
     return { a, b, diff };
   }
 
@@ -153,6 +161,6 @@ export class PlaygroundController {
   @ApiResponse({ status: 200, description: 'History entry retrieved' })
   @ApiResponse({ status: 404, description: 'History entry not found' })
   async getHistoryEntry(@CurrentUser() user: { id: string }, @Param('id') id: string) {
-    return this.playgroundService.getHistoryEntry(id, user.id);
+    return this.historyService.getHistoryEntry(id, user.id);
   }
 }
