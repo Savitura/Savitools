@@ -58,6 +58,8 @@ jobs:
 
       - run: npm ci
       - run: npx turbo build
+      - name: Check Next.js client bundle budgets
+        run: node apps/web/scripts/check-client-bundle-budget.mjs
 
       - name: Next.js route smoke tests (HTTP 200 SSR rendering for localized & non-localized tool routes)
         run: npm run smoke:routes
