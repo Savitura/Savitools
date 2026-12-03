@@ -2,12 +2,13 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Logger, RequestMethod, ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { SwaggerModule } from '@nestjs/swagger';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import { AppModule } from './app.module';
 import { enableGracefulShutdown } from './config/graceful-shutdown';
+import { createOpenApiDocument } from './config/openapi.config';
 import { parseTrustProxy } from './config/trust-proxy';
 import { parseWebOrigins } from './config/web-origins';
 import { VALIDATION_PIPE_OPTIONS } from './config/validation-pipe.config';
@@ -139,14 +140,7 @@ async function bootstrap() {
 
   // Only enable Swagger in development and staging environments
   if (nodeEnv !== 'production') {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('SaviTools API')
-      .setDescription('Developer infrastructure for the Stellar ecosystem')
-      .setVersion('1.0')
-      .addBearerAuth()
-      .build();
-
-    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    const document = createOpenApiDocument(app);
     SwaggerModule.setup(`${prefix}/docs`, app, document);
   }
 

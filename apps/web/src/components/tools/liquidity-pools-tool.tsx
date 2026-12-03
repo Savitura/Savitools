@@ -59,9 +59,8 @@ export function LiquidityPoolsTool() {
       try {
         const pools = await getWatchedPools();
         setWatchedPools(pools);
-      } catch (err) {
-        // Not authenticated - that's okay
-        console.log('Not authenticated or no watched pools');
+      } catch {
+        // Not authenticated or no watched pools yet: the list simply stays empty.
       }
     };
     fetchWatched();

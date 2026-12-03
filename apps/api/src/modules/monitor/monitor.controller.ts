@@ -141,6 +141,7 @@ export class MonitorController implements OnModuleDestroy {
    * it exposes the replica role, memory pressure and connection counts.
    */
   @Get('metrics')
+  @ApiOperation({ summary: 'Replica role, leadership and stream metrics for operators' })
   @UseGuards(JwtAuthGuard)
   getMetrics() {
     const memory = process.memoryUsage();
@@ -158,6 +159,7 @@ export class MonitorController implements OnModuleDestroy {
   }
 
   @Get('stream')
+  @ApiOperation({ summary: 'Subscribe to live monitor events over Server-Sent Events' })
   @UseGuards(JwtAuthGuard)
   async stream(@Res() reply: FastifyReply, @Query('network') network?: string): Promise<void> {
     // Resolved once at startup (MonitorRuntimeConfig) so the cap can never
@@ -236,18 +238,21 @@ export class MonitorController implements OnModuleDestroy {
   }
 
   @Get('watches')
+  @ApiOperation({ summary: "List the current user's watches" })
   @UseGuards(JwtAuthGuard)
   async listWatches(@CurrentUser() user: AuthUser, @Query() query: PaginationQueryDto) {
     return this.monitorService.listWatches(user.id, query);
   }
 
   @Get('watches/:id')
+  @ApiOperation({ summary: 'Get a watch owned by the current user' })
   @UseGuards(JwtAuthGuard)
   async getWatch(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.monitorService.getWatch(user.id, id);
   }
 
   @Delete('watches/:id')
+  @ApiOperation({ summary: 'Delete a watch owned by the current user' })
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteWatch(@CurrentUser() user: AuthUser, @Param('id') id: string) {
@@ -255,6 +260,7 @@ export class MonitorController implements OnModuleDestroy {
   }
 
   @Get('watches/:id/events')
+  @ApiOperation({ summary: 'List events recorded for a watch' })
   @UseGuards(JwtAuthGuard)
   async getWatchEvents(
     @CurrentUser() user: AuthUser,
@@ -265,6 +271,7 @@ export class MonitorController implements OnModuleDestroy {
   }
 
   @Get('watches/:id/alerts')
+  @ApiOperation({ summary: 'List alert events triggered for a watch' })
   @UseGuards(JwtAuthGuard)
   async getAlertEvents(
     @CurrentUser() user: AuthUser,
@@ -275,30 +282,35 @@ export class MonitorController implements OnModuleDestroy {
   }
 
   @Post('webhook')
+  @ApiOperation({ summary: "Register the current user's monitor webhook" })
   @UseGuards(JwtAuthGuard)
   async registerWebhook(@CurrentUser() user: AuthUser, @Body() dto: RegisterWebhookDto) {
     return this.monitorService.registerWebhook(user.id, dto);
   }
 
   @Get('webhook')
+  @ApiOperation({ summary: "Get the current user's monitor webhook" })
   @UseGuards(JwtAuthGuard)
   async getWebhook(@CurrentUser() user: AuthUser) {
     return this.monitorService.getWebhook(user.id);
   }
 
   @Get('preferences')
+  @ApiOperation({ summary: "Get the current user's digest preferences" })
   @UseGuards(JwtAuthGuard)
   async getPreferences(@CurrentUser() user: AuthUser) {
     return this.digestService.getPreferences(user.id);
   }
 
   @Put('preferences')
+  @ApiOperation({ summary: "Update the current user's digest preferences" })
   @UseGuards(JwtAuthGuard)
   async updatePreferences(@CurrentUser() user: AuthUser, @Body() dto: UpdateDigestPreferencesDto) {
     return this.digestService.updatePreferences(user.id, dto);
   }
 
   @Post('digest/flush')
+  @ApiOperation({ summary: "Send the current user's pending alert digest now" })
   @UseGuards(JwtAuthGuard)
   async flushDigest(@CurrentUser() user: AuthUser) {
     return this.digestService.flushDigestForUser(user.id);
@@ -311,6 +323,7 @@ export class MonitorController implements OnModuleDestroy {
    * User ownership is enforced downstream by scoping the query to `user.id`.
    */
   @Get('search')
+  @ApiOperation({ summary: "Search watch events across the current user's watches" })
   @UseGuards(JwtAuthGuard)
   async searchEvents(@CurrentUser() user: AuthUser, @Query() query: SearchEventsQueryDto) {
     this.assertIsoDate(query.from, 'from');
@@ -324,6 +337,7 @@ export class MonitorController implements OnModuleDestroy {
    * exports (the export cap enforced by `ExportEventsQueryDto`).
    */
   @Get('search/export')
+  @ApiOperation({ summary: 'Export watch event search results as CSV' })
   @UseGuards(JwtAuthGuard)
   async exportSearchEventsCsv(
     @CurrentUser() user: AuthUser,

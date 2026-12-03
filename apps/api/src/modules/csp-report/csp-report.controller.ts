@@ -1,4 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Logger, Post } from '@nestjs/common';
+import { ApiOperation } from '@nestjs/swagger';
 
 /**
  * Maximum number of characters accepted from each string field in a CSP report.
@@ -84,6 +85,7 @@ export class CspReportController {
 
   /* eslint-disable @typescript-eslint/no-explicit-any -- Fastify parses body as unknown */
   @Post()
+  @ApiOperation({ summary: 'Receive browser Content-Security-Policy violation reports' })
   @HttpCode(HttpStatus.NO_CONTENT)
   receive(@Body() body: any): void {
     if (Array.isArray(body)) {

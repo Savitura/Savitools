@@ -5,9 +5,7 @@
     "sourceType": "module"
   },
   "plugins": ["@typescript-eslint/eslint-plugin"],
-  "extends": [
-    "plugin:@typescript-eslint/recommended"
-  ],
+  "extends": ["plugin:@typescript-eslint/recommended"],
   "root": true,
   "env": {
     "node": true,
@@ -15,7 +13,13 @@
   },
   "ignorePatterns": [".eslintrc.js"],
   "rules": {
+    // Application code logs through Nest's `Logger`; raw console calls are
+    // reserved for the CLI entry points listed in `overrides` below.
     "no-console": "error",
+    // `any` still appears across legacy modules (unchecked Horizon/RPC payloads
+    // and Nest DTO bags). Raising it to `warn` keeps the lint gate honest for
+    // every other rule while the `any` surface is tracked instead of silently
+    // failing CI. New code should still prefer explicit types.
     "@typescript-eslint/no-explicit-any": "warn",
     "@typescript-eslint/no-unused-vars": [
       "error",
@@ -30,10 +34,16 @@
   },
   "overrides": [
     {
-      "files": ["src/main.ts", "src/**/*.cli.ts", "src/scripts/**/*"],
+      // CLI scripts write to stdout/stderr by design.
+      "files": [
+        "src/main.ts",
+        "src/**/*.cli.ts",
+        "src/scripts/**/*.ts",
+        "src/database/check-migration-drift.ts"
+      ],
       "rules": {
-        "no-console": ["error", { "allow": ["log", "warn", "error"] }]
-  }
+        "no-console": "off"
+      }
     }
   ]
 }

@@ -7,9 +7,9 @@ import {
   type Provider,
 } from '@nestjs/common';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../app.module';
+import { createOpenApiDocument } from '../config/openapi.config';
 import {
   API_DEFAULT_VERSION,
   API_GLOBAL_PREFIX,
@@ -101,13 +101,7 @@ describe('OpenAPI contract', () => {
     app = contractApp.app;
     routes = contractApp.routes;
 
-    const config = new DocumentBuilder()
-      .setTitle('SaviTools API')
-      .setDescription('Developer infrastructure for the Stellar ecosystem')
-      .setVersion('1.0')
-      .addBearerAuth()
-      .build();
-    document = SwaggerModule.createDocument(app as INestApplication, config) as OpenApiDocumentLike;
+    document = createOpenApiDocument(app as INestApplication) as OpenApiDocumentLike;
   }, 120_000);
 
   afterAll(async () => {
@@ -234,5 +228,55 @@ describe('OpenAPI contract helpers', () => {
         },
       ]),
     ).toEqual(['demo.success (GET /api/v1/demo): query parameter "unknown" is not documented']);
+  });
+});
+
+describe('validateOpenApiOperationCoverage', () => {
+  const errorResponse = {
+    description: 'Bad request',
+    content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiErrorEnvelope' } } },
+  };
+
+  it('accepts a tagged, summarised operation with a referenced error schema', () => {
+    const document: OpenApiDocumentLike = {
+      paths: {
+        '/api/v1/health': {
+          get: {
+            tags: ['health'],
+            summary: 'Liveness',
+            responses: { '200': {}, '500': errorResponse },
+          },
+        },
+      },
+    };
+    expect(validateOpenApiOperationCoverage(document)).toEqual([]);
+  });
+
+  it('reports missing tags, summary and error responses', () => {
+    const document: OpenApiDocumentLike = {
+      paths: { '/api/v1/things': { post: { tags: [], responses: { '201': {} } } } },
+    };
+    expect(validateOpenApiOperationCoverage(document)).toEqual([
+      'POST /api/v1/things: missing or empty tags',
+      'POST /api/v1/things: missing or empty summary',
+      'POST /api/v1/things: missing 4xx/5xx error response',
+    ]);
+  });
+
+  it('reports error responses that do not use the shared error envelope', () => {
+    const document: OpenApiDocumentLike = {
+      paths: {
+        '/api/v1/things': {
+          get: {
+            tags: ['things'],
+            summary: 'List things',
+            responses: { '404': { description: 'Nope' } },
+          },
+        },
+      },
+    };
+    expect(validateOpenApiOperationCoverage(document)).toEqual([
+      'GET /api/v1/things: 4xx/5xx responses do not reference #/components/schemas/ApiErrorEnvelope',
+    ]);
   });
 });
