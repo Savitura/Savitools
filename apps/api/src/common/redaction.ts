@@ -90,7 +90,11 @@ export function isSensitiveField(key: string): boolean {
  * Uses a keyHint to check for sensitive keys; falls back to pattern matching
  * on string values (JWT, seed, bearer detection).
  */
-export function redactValue(value: unknown, keyHint?: string): unknown {
+export function redactValue(
+  value: unknown,
+  keyHint?: string,
+  seen = new WeakSet<object>(),
+): unknown {
   if (keyHint && isSensitiveKey(keyHint)) {
     return REDACTED;
   }
@@ -100,13 +104,17 @@ export function redactValue(value: unknown, keyHint?: string): unknown {
   if (typeof value === 'string') {
     return redactString(value);
   }
-  if (Array.isArray(value)) {
-    return value.map((item) => redactValue(item, keyHint));
-  }
   if (typeof value === 'object') {
+    if (seen.has(value)) {
+      return '[Circular]';
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      return value.map((item) => redactValue(item, keyHint, seen));
+    }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = redactValue(v, k);
+      out[k] = redactValue(v, k, seen);
     }
     return out;
   }

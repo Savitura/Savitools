@@ -7,7 +7,12 @@ import { getMessages } from 'next-intl/server';
 import { AuthProvider } from '@/lib/auth-context';
 import { NetworkProvider } from '@/lib/network-context';
 import { CommandPaletteProvider, CommandPaletteDialog } from '@/components/command-palette';
+import { locales } from '@/i18n';
 import './globals.css';
+
+export function generateStaticParams() {
+  return locales.map((locale) => ({ locale }));
+}
 
 const geistSans = Geist({
   variable: '--font-geist-sans',

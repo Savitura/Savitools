@@ -26,7 +26,12 @@ describe('qr-handoff', () => {
 
   it('rejects empty payload and oversized payload during encoding', () => {
     expect(() => encodeHandoffFrames('', 'testnet')).toThrow(QrHandoffError);
-    expect(() => encodeHandoffFrames('', 'testnet')).toThrow('empty-payload');
+    expect(() => encodeHandoffFrames('', 'testnet')).toThrow(/empty/i);
+    try {
+      encodeHandoffFrames('', 'testnet');
+    } catch (err) {
+      expect((err as QrHandoffError).code).toBe('empty-payload');
+    }
   });
 
   it('parses a valid handoff frame JSON string', () => {
@@ -46,24 +51,34 @@ describe('qr-handoff', () => {
       } catch (err) {
         expect((err as QrHandoffError).code).toBe('not-a-frame');
       }
-  });
+    });
 
     it('throws not-a-frame for malformed structure missing required fields', () => {
       const invalidObj = JSON.stringify({ v: 1, net: 'testnet' });
       expect(() => parseHandoffFrame(invalidObj)).toThrow(QrHandoffError);
-  });
+    });
 
     it('throws unsupported-version for mismatched version numbers', () => {
       const frames = encodeHandoffFrames(samplePayload, 'testnet');
       const tampered = JSON.stringify({ ...frames[0], v: 99 });
-      expect(() => parseHandoffFrame(tampered)).toThrow('unsupported-version');
-  });
+      expect(() => parseHandoffFrame(tampered)).toThrow(QrHandoffError);
+      try {
+        parseHandoffFrame(tampered);
+      } catch (err) {
+        expect((err as QrHandoffError).code).toBe('unsupported-version');
+      }
+    });
 
     it('throws checksum-mismatch when frame chunk data is altered', () => {
       const frames = encodeHandoffFrames(samplePayload, 'testnet');
       const tampered = JSON.stringify({ ...frames[0], d: 'tampereddata' });
-      expect(() => parseHandoffFrame(tampered)).toThrow('checksum-mismatch');
-  });
+      expect(() => parseHandoffFrame(tampered)).toThrow(QrHandoffError);
+      try {
+        parseHandoffFrame(tampered);
+      } catch (err) {
+        expect((err as QrHandoffError).code).toBe('checksum-mismatch');
+      }
+    });
   });
 
   it('collects multi-frame handoffs and successfully reconstructs payload', () => {
@@ -87,7 +102,7 @@ describe('qr-handoff', () => {
     if (result && result.status === 'complete') {
       expect(result.xdr).toBe(longPayload);
     }
-});
+  });
 
   it('handles network mismatch during frame collection', () => {
     const frames = encodeHandoffFrames(samplePayload, 'mainnet');
@@ -99,16 +114,15 @@ describe('qr-handoff', () => {
       expect(result.reason).toBe('network-mismatch');
     }
   });
-    });
-
+});
 
 function buildEnvelope(options: { amount?: string; memo?: string } = {}): string {
   const source = Keypair.random();
   const destination = Keypair.random();
-  const builder = new TransactionBuilder(
-    new Account(source.publicKey(), '1'),
-    { networkPassphrase: Networks.TESTNET, fee: '100' },
-  )
+  const builder = new TransactionBuilder(new Account(source.publicKey(), '1'), {
+    networkPassphrase: Networks.TESTNET,
+    fee: '100',
+  })
     .addOperation(
       Operation.payment({
         destination: destination.publicKey(),

@@ -10,17 +10,17 @@ import {
 import * as argon2 from 'argon2';
 import { createHash } from 'crypto';
 import { AuthService } from './auth.service';
-import {
-  DISCOVERABLE_CHALLENGE_OWNER,
-  REFRESH_TOKEN_REUSE_GRACE_MS,
-} from './auth.constants';
+import { DISCOVERABLE_CHALLENGE_OWNER, REFRESH_TOKEN_REUSE_GRACE_MS } from './auth.constants';
 import { EncryptionService } from '../../common/encryption.service';
 
 function mockRepo() {
   return {
     findOne: jest.fn(),
     find: jest.fn(),
-    create: jest.fn((dto: Record<string, unknown>): Record<string, unknown> => ({ id: 'uuid-1', ...dto })),
+    create: jest.fn((dto: Record<string, unknown>): Record<string, unknown> => ({
+      id: 'uuid-1',
+      ...dto,
+    })),
     save: jest.fn(async (entity: unknown) => entity),
     update: jest.fn(async () => ({ affected: 1 })),
     delete: jest.fn(async () => ({ affected: 1 })),
@@ -144,14 +144,16 @@ describe('AuthService', () => {
     config = mockConfig();
 
     service = new AuthService(
-      usersRepo as unknown as Parameters<typeof AuthService>[0],
-      refreshTokensRepo as unknown as Parameters<typeof AuthService>[1],
-      connectedAccountsRepo as unknown as Parameters<typeof AuthService>[2],
-      vaultKeysRepo as unknown as Parameters<typeof AuthService>[3],
-      passkeysRepo as unknown as Parameters<typeof AuthService>[4],
-      jwt as unknown as Parameters<typeof AuthService>[5],
-      config as unknown as Parameters<typeof AuthService>[6],
-      new EncryptionService(config as unknown as Parameters<typeof EncryptionService>[0]),
+      usersRepo as unknown as ConstructorParameters<typeof AuthService>[0],
+      refreshTokensRepo as unknown as ConstructorParameters<typeof AuthService>[1],
+      connectedAccountsRepo as unknown as ConstructorParameters<typeof AuthService>[2],
+      vaultKeysRepo as unknown as ConstructorParameters<typeof AuthService>[3],
+      passkeysRepo as unknown as ConstructorParameters<typeof AuthService>[4],
+      jwt as unknown as ConstructorParameters<typeof AuthService>[5],
+      config as unknown as ConstructorParameters<typeof AuthService>[6],
+      new EncryptionService(
+        config as unknown as ConstructorParameters<typeof EncryptionService>[0],
+      ),
     );
   });
 
@@ -170,9 +172,9 @@ describe('AuthService', () => {
       usersRepo.findOne.mockResolvedValue(user());
       passkeysRepo.find.mockResolvedValue([]);
 
-      await expect(
-        service.beginPasskeyRegistration(user().id, 'forged-grant'),
-      ).rejects.toThrow(UnauthorizedException);
+      await expect(service.beginPasskeyRegistration(user().id, 'forged-grant')).rejects.toThrow(
+        UnauthorizedException,
+      );
       await expect(
         service.beginPasskeyRegistration(user().id, grant.reauthToken),
       ).resolves.toBeDefined();
@@ -180,9 +182,9 @@ describe('AuthService', () => {
 
     it('rejects reauthentication with a wrong password', async () => {
       usersRepo.findOne.mockResolvedValue(user());
-      await expect(
-        service.requestPasskeyReauth(user().id, 'wrong-password'),
-      ).rejects.toThrow(UnauthorizedException);
+      await expect(service.requestPasskeyReauth(user().id, 'wrong-password')).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
 
     it('issues single-use, short-lived challenges bound to the RP', async () => {
@@ -190,10 +192,7 @@ describe('AuthService', () => {
       passkeysRepo.find.mockResolvedValue([]);
       const grant = await service.requestPasskeyReauth(user().id, 'password123');
 
-      const { options } = await service.beginPasskeyRegistration(
-        user().id,
-        grant.reauthToken,
-      );
+      const { options } = await service.beginPasskeyRegistration(user().id, grant.reauthToken);
       expect(options.rp.name).toBe('SaviTools');
       expect(options.challenge).toBeDefined();
 
@@ -283,30 +282,15 @@ describe('AuthService', () => {
 
     it('rejects an assertion whose challenge was already consumed', async () => {
       const rpId = 'localhost';
-      (service as any).storePasskeyChallenge(
-        'u-passkey',
-        'assertion',
-        'challenge-abc',
-        rpId,
-      );
+      (service as any).storePasskeyChallenge('u-passkey', 'assertion', 'challenge-abc', rpId);
 
       // Consume it once via the claim path (allowed-list branch returns
       // early only when allowCredentials were used, so discoverable flow
       // keys by userId).
-      (service as any).claimAssertionChallenge(
-        'challenge-abc',
-        'cred-id-1',
-        'u-passkey',
-        rpId,
-      );
+      (service as any).claimAssertionChallenge('challenge-abc', 'cred-id-1', 'u-passkey', rpId);
 
       expect(() =>
-        (service as any).claimAssertionChallenge(
-          'challenge-abc',
-          'cred-id-1',
-          'u-passkey',
-          rpId,
-        ),
+        (service as any).claimAssertionChallenge('challenge-abc', 'cred-id-1', 'u-passkey', rpId),
       ).toThrow(/PASSKEY_CHALLENGE_INVALID/);
     });
 
@@ -322,12 +306,7 @@ describe('AuthService', () => {
       );
 
       expect(() =>
-        (service as any).claimAssertionChallenge(
-          'challenge-allow',
-          'cred-allowed',
-          'u1',
-          rpId,
-        ),
+        (service as any).claimAssertionChallenge('challenge-allow', 'cred-allowed', 'u1', rpId),
       ).not.toThrow();
 
       // Re-issue and try a foreign credential
@@ -339,12 +318,7 @@ describe('AuthService', () => {
         allowed.map((c) => c.id),
       );
       expect(() =>
-        (service as any).claimAssertionChallenge(
-          'challenge-allow-2',
-          'cred-foreign',
-          'u2',
-          rpId,
-        ),
+        (service as any).claimAssertionChallenge('challenge-allow-2', 'cred-foreign', 'u2', rpId),
       ).toThrow(/PASSKEY_CHALLENGE_MISMATCH/);
     });
 
@@ -367,10 +341,7 @@ describe('AuthService', () => {
         service.renamePasskey('cred-1', user().id, 'New Name', grant.reauthToken),
       ).resolves.toBeUndefined();
 
-      const revokeGrant = await service.requestPasskeyReauth(
-        user().id,
-        'password123',
-      );
+      const revokeGrant = await service.requestPasskeyReauth(user().id, 'password123');
       await expect(
         service.revokePasskey('cred-1', user().id, revokeGrant.reauthToken),
       ).resolves.toBeUndefined();
@@ -854,25 +825,17 @@ describe('AuthService', () => {
 
         // The token issued to the legitimate caller during the first
         // rotation must also be dead now — the whole family was revoked.
-        await expect(svc.refresh(first.tokens.refreshToken)).rejects.toThrow(
-          UnauthorizedException,
-        );
+        await expect(svc.refresh(first.tokens.refreshToken)).rejects.toThrow(UnauthorizedException);
       });
 
       it('does not revoke descendants when a duplicated request reuses a recently consumed token', async () => {
         const { svc, table } = setup('duplicate-refresh');
 
         const first = await svc.refresh('duplicate-refresh');
-        await expect(svc.refresh('duplicate-refresh')).rejects.toThrow(
-          UnauthorizedException,
-        );
+        await expect(svc.refresh('duplicate-refresh')).rejects.toThrow(UnauthorizedException);
 
-        const childHash = createHash('sha256')
-          .update(first.tokens.refreshToken)
-          .digest('hex');
-        const child = [...table._rows.values()].find(
-          (row) => row.tokenHash === childHash,
-        );
+        const childHash = createHash('sha256').update(first.tokens.refreshToken).digest('hex');
+        const child = [...table._rows.values()].find((row) => row.tokenHash === childHash);
         expect(child?.revokedAt).toBeNull();
       });
 
@@ -889,9 +852,7 @@ describe('AuthService', () => {
 
         expect(fulfilled).toHaveLength(1);
         expect(rejected).toHaveLength(1);
-        expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(
-          UnauthorizedException,
-        );
+        expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(UnauthorizedException);
 
         // The original row must never be left NULL/reusable regardless of
         // which caller "won" — it is atomically consumed exactly once.
@@ -903,9 +864,7 @@ describe('AuthService', () => {
         const childHash = createHash('sha256')
           .update(winner.value.tokens.refreshToken)
           .digest('hex');
-        const child = [...table._rows.values()].find(
-          (row) => row.tokenHash === childHash,
-        );
+        const child = [...table._rows.values()].find((row) => row.tokenHash === childHash);
         expect(child?.revokedAt).toBeNull();
       });
     });
@@ -1101,9 +1060,7 @@ describe('AuthService', () => {
         },
       );
 
-      await expect(service.fluxaLink(fluxaDto(fluxaApiKey))).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(service.fluxaLink(fluxaDto(fluxaApiKey))).rejects.toThrow(ConflictException);
       expect(usersRepo.save).not.toHaveBeenCalled();
     });
 
@@ -1116,15 +1073,12 @@ describe('AuthService', () => {
       };
       withFakeUsersTable(); // no tenant user, no email owner
 
-      await expect(
-        service.fluxaLink(fluxaDto(fluxaApiKey), currentUser as any),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.fluxaLink(fluxaDto(fluxaApiKey), currentUser as any)).rejects.toThrow(
+        BadRequestException,
+      );
       expect(usersRepo.save).not.toHaveBeenCalled();
 
-      const { user } = await service.fluxaLink(
-        fluxaDto(fluxaApiKey, true),
-        currentUser as any,
-      );
+      const { user } = await service.fluxaLink(fluxaDto(fluxaApiKey, true), currentUser as any);
       expect(user.id).toBe('user-a');
       expect(user.fluxaTenantId).toBe(tenantIdFor(fluxaApiKey));
       expect(usersRepo.save).toHaveBeenCalledTimes(1);
@@ -1140,7 +1094,10 @@ describe('AuthService', () => {
       usersRepo.findOne.mockResolvedValue(existingTenantUser);
 
       await expect(
-        service.fluxaLink(fluxaDto(fluxaApiKey), { id: 'user-a', email: 'user-a@example.com' } as any),
+        service.fluxaLink(fluxaDto(fluxaApiKey), {
+          id: 'user-a',
+          email: 'user-a@example.com',
+        } as any),
       ).rejects.toThrow(ConflictException);
       expect(usersRepo.save).not.toHaveBeenCalled();
     });
@@ -1185,9 +1142,9 @@ describe('AuthService', () => {
 
       await service.completeFluxaConnect('auth-code', 'state-1', redis);
 
-      await expect(
-        service.completeFluxaConnect('auth-code', 'state-1', redis),
-      ).rejects.toThrow(BadRequestException);
+      await expect(service.completeFluxaConnect('auth-code', 'state-1', redis)).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
     it('fails closed when production Fluxa OAuth token-exchange configuration is incomplete', async () => {
@@ -1216,9 +1173,9 @@ describe('AuthService', () => {
 
       const redis = redisWithNonce();
 
-      await expect(
-        prodService.completeFluxaConnect('auth-code', 'state-1', redis),
-      ).rejects.toThrow(ServiceUnavailableException);
+      await expect(prodService.completeFluxaConnect('auth-code', 'state-1', redis)).rejects.toThrow(
+        ServiceUnavailableException,
+      );
       expect(connectedAccountsRepo.save).not.toHaveBeenCalled();
     });
   });
@@ -1308,9 +1265,7 @@ describe('AuthService', () => {
         passwordResetExpiresAt: new Date(Date.now() - 1000),
       });
 
-      await expect(service.resetPassword('stale', 'newPassword123')).rejects.toThrow(
-        GoneException,
-      );
+      await expect(service.resetPassword('stale', 'newPassword123')).rejects.toThrow(GoneException);
     });
 
     it('rejects replayed tokens after a successful reset', async () => {

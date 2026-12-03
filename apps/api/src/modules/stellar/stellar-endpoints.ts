@@ -132,9 +132,9 @@ export function resolveStellarEndpoints(
     assertOverrideAllowlisted('friendbotUrl', overrides?.friendbotUrl, allowedFriendbot);
   }
 
-  if (normalized === 'quickstart' || normalized === 'local') {
+  if (normalized === 'quickstart' || normalized === 'local' || normalized === 'standalone') {
     return {
-      network: 'quickstart',
+      network: normalized === 'standalone' ? 'standalone' : 'quickstart',
       horizonUrl:
         overrides?.horizonUrl ||
         process.env.STELLAR_QUICKSTART_HORIZON_URL ||

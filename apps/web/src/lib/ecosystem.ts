@@ -12,3 +12,8 @@ export const ecosystemProducts = [
     href: 'https://github.com/Savitura/crowdpay',
   },
 ] as const;
+
+export const ecosystemItems = ecosystemProducts.map((p) => ({
+  ...p,
+  title: p.name,
+}));

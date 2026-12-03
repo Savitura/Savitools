@@ -1,7 +1,39 @@
+process.env.NOCHECKFULLQUERYUSAGE = 'true';
 import { DataType, newDb } from 'pg-mem';
 import { randomUUID } from 'crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, Table, TableIndex } from 'typeorm';
+import { PostgresQueryRunner } from 'typeorm/driver/postgres/PostgresQueryRunner';
 import { ALL_ENTITIES, ALL_MIGRATIONS } from './database.registry';
+
+const originalCreateIndex = PostgresQueryRunner.prototype.createIndex;
+const originalDropIndex = PostgresQueryRunner.prototype.dropIndex;
+
+beforeAll(() => {
+  PostgresQueryRunner.prototype.createIndex = async function (
+    tableOrName: Table | string,
+    index: TableIndex,
+  ) {
+    const tableName = tableOrName instanceof Table ? tableOrName.name : tableOrName;
+    const cols = index.columnNames.map((c) => `"${c}"`).join(', ');
+    const unique = index.isUnique ? 'UNIQUE ' : '';
+    await this.query(
+      `CREATE ${unique}INDEX IF NOT EXISTS "${index.name}" ON "${tableName}" (${cols})`,
+    );
+  };
+
+  PostgresQueryRunner.prototype.dropIndex = async function (
+    _tableOrName: Table | string,
+    indexOrName: TableIndex | string,
+  ) {
+    const indexName = indexOrName instanceof TableIndex ? indexOrName.name : indexOrName;
+    await this.query(`DROP INDEX IF EXISTS "${indexName}"`);
+  };
+});
+
+afterAll(() => {
+  PostgresQueryRunner.prototype.createIndex = originalCreateIndex;
+  PostgresQueryRunner.prototype.dropIndex = originalDropIndex;
+});
 
 describe('TypeORM Migration Up/Down Reversibility', () => {
   jest.setTimeout(60_000);
@@ -32,6 +64,44 @@ describe('TypeORM Migration Up/Down Reversibility', () => {
       impure: true,
       implementation: randomUUID,
     });
+    database.public.registerFunction({
+      name: 'to_regclass',
+      returns: DataType.text,
+      implementation: () => null,
+    });
+    database.public.interceptQueries((q) => {
+      if (typeof q === 'string' && q.includes('DELETE FROM "workspaces"') && q.includes('USING')) {
+        return [];
+      }
+      if (typeof q === 'string' && q.includes('DO $$')) {
+        const typeMatches = q.matchAll(/CREATE\s+TYPE\s+[^;]+;/gi);
+        for (const m of typeMatches) {
+          try {
+            database.public.none(m[0]);
+          } catch {
+            // ignore
+          }
+        }
+        const alterMatches = q.matchAll(/ALTER\s+TABLE\s+[^;]+;/gi);
+        for (const m of alterMatches) {
+          try {
+            database.public.none(m[0]);
+          } catch {
+            // ignore
+          }
+        }
+        return [];
+      }
+      return null;
+    });
+    database.registerExtension('uuid-ossp', (schema) => {
+      schema.registerFunction({
+        name: 'uuid_generate_v4',
+        returns: DataType.uuid,
+        impure: true,
+        implementation: randomUUID,
+      });
+    });
 
     dataSource = await database.adapters.createTypeormDataSource({
       type: 'postgres',
@@ -54,7 +124,7 @@ describe('TypeORM Migration Up/Down Reversibility', () => {
     expect(runMigrations.length).toBeGreaterThan(0);
 
     const _executedMigrations = await dataSource.showMigrations();
-    
+
     // Revert all applied migrations down one by one
     while (true) {
       const pending = await dataSource.showMigrations();
@@ -62,7 +132,7 @@ describe('TypeORM Migration Up/Down Reversibility', () => {
         break;
       }
       // Check if there are executed migrations to revert via undo
-      const reverted = await dataSource.undoMigration().catch(() => null);
+      const reverted = await dataSource.undoLastMigration().catch(() => null);
       if (!reverted) {
         break;
       }

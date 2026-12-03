@@ -58,28 +58,28 @@ describe('Metadata and Catalog Integrity (Issue: Add integrity tests for tools, 
 
   it('validates tool-docs.ts metadata: every tool has matching doc entries and valid slugs', () => {
     expect(toolDocs).toBeDefined();
-    const slugs = Object.keys(toolDocs);
-    expect(slugs.length).toBeGreaterThan(0);
+    expect(Array.isArray(toolDocs)).toBe(true);
+    expect(toolDocs.length).toBeGreaterThan(0);
+
+    const docsBySlug = new Map(toolDocs.map((d) => [d.slug, d]));
 
     // Check that every tool in tools.ts with a doc or corresponding slug has valid documentation structure
     for (const tool of tools) {
       const slug = tool.href.replace(/^\//, '').replace(/\//g, '-');
-      // If the tool has a registered doc entry or matches a tool-doc key
-      if (toolDocs[slug]) {
-        const doc = toolDocs[slug];
-        expect(doc.title).toBeDefined();
-        expect(doc.sections).toBeDefined();
-        expect(Array.isArray(doc.sections)).toBe(true);
+      if (docsBySlug.has(slug)) {
+        const doc = docsBySlug.get(slug)!;
+        expect(doc.name).toBeDefined();
+        expect(Array.isArray(doc.overview)).toBe(true);
       }
     }
 
     // Also check all entries in toolDocs directly
-    for (const [slug, doc] of Object.entries(toolDocs)) {
-      expect(slug).toBeTruthy();
-      expect(doc).toBeDefined();
-      if (typeof doc === 'object' && doc !== null) {
-        expect((doc as any).title).toBeDefined();
-      }
+    for (const doc of toolDocs) {
+      expect(doc.slug).toBeTruthy();
+      expect(doc.name).toBeDefined();
+      expect(doc.href).toBeDefined();
+      expect(Array.isArray(doc.overview)).toBe(true);
+      expect(Array.isArray(doc.usage)).toBe(true);
     }
   });
 });

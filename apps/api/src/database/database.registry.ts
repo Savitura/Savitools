@@ -37,10 +37,10 @@ import { CreateNetworkProfiles1786400000000 } from './migrations/1786400000000-c
 import { WorkspaceDefaultUniqueIndex1786400000001 } from './migrations/1786400000001-workspace-default-unique-index';
 import { DropGraphSnapshots1786500000000 } from './migrations/1786500000000-drop-graph-snapshots';
 import { DropTransactionSequenceRun1790607330235 } from './migrations/1790607330235-drop-transaction-sequence-run';
-import { CreateHorizonReplayHistory1798300000000 } from './migrations/1798300000000-create-horizon-replay-history';
 import { AddApiKeyMaskedKey1790700000000 } from './migrations/1790700000000-add-api-key-masked-key';
 import { CreateLiquidityPools1790800000000 } from './migrations/1790800000000-create-liquidity-pools';
 import { CreateLedgerCloseStats1791000000000 } from './migrations/1791000000000-create-ledger-close-stats';
+import { CreateHorizonReplayHistory1798300000000 } from './migrations/1798300000000-create-horizon-replay-history';
 
 /** A TypeORM migration constructor as passed to `DataSourceOptions.migrations`. */
 export type MigrationClass = new () => MigrationInterface;
@@ -102,8 +102,8 @@ export const ALL_MIGRATIONS: MigrationClass[] = [
   WorkspaceDefaultUniqueIndex1786400000001,
   DropGraphSnapshots1786500000000,
   DropTransactionSequenceRun1790607330235,
-  CreateHorizonReplayHistory1798300000000,
   AddApiKeyMaskedKey1790700000000,
   CreateLiquidityPools1790800000000,
   CreateLedgerCloseStats1791000000000,
+  CreateHorizonReplayHistory1798300000000,
 ];

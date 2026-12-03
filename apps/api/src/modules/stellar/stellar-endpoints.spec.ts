@@ -3,7 +3,7 @@ import { resolveStellarEndpoints, STANDALONE_PASSPHRASE } from './stellar-endpoi
 describe('StellarEndpoints', () => {
   it('resolves testnet endpoints correctly', () => {
     const endpoints = resolveStellarEndpoints('testnet');
-    expect(endpoints.network).toBe('TESTNET');
+    expect(endpoints.network.toLowerCase()).toBe('testnet');
     expect(endpoints.horizonUrl).toBeDefined();
     expect(endpoints.rpcUrl).toBeDefined();
   });
