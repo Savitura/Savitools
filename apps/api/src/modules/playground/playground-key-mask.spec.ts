@@ -137,7 +137,8 @@ describe("PlaygroundService key masks (Savitura/Savitools#293)", () => {
   it("persists the mask together with the legacy re-encryption, in one write", async () => {
     jest
       .spyOn(
-        service as unknown as { legacyDecrypt: () => string },
+        (service as unknown as { apiKeyService: { legacyDecrypt: () => string } })
+          .apiKeyService,
         "legacyDecrypt",
       )
       .mockReturnValue("sk_live_legacy123456");
