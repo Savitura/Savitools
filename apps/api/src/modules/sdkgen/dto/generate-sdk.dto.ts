@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUrl } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class GenerateSdkDto {
@@ -13,5 +13,6 @@ export class GenerateSdkDto {
   @ApiProperty({ example: 'https://api.example.com', required: false, description: 'Custom API endpoint' })
   @IsOptional()
   @IsString()
+  @IsUrl({ require_tld: false })
   endpoint?: string;
 }
