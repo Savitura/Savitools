@@ -22,11 +22,14 @@ function SdkGeneratorTool() {
   const [generatedCode, setGeneratedCode] = React.useState('');
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [retryCount, setRetryCount] = React.useState(0);
 
   React.useEffect(() => {
+    let cancelled = false;
     const fetchCode = async () => {
       setIsLoading(true);
       setError(null);
+      setGeneratedCode('');
       try {
         const data = await apiFetch<{ code?: string }>('/sdkgen/generate', {
           method: 'POST',
@@ -35,22 +38,25 @@ function SdkGeneratorTool() {
             language: selectedLang.toLowerCase(),
           }),
         });
-        setGeneratedCode(data.code || '');
+        if (!cancelled) setGeneratedCode(data.code || '');
       } catch (err) {
+        if (cancelled) return;
         reportClientError(err, {
           area: 'sdk-generator',
           action: 'generate',
           details: { spec: selectedApi.toLowerCase(), language: selectedLang.toLowerCase() },
         });
         setError(err instanceof Error ? err.message : 'Failed to generate SDK code');
-        setGeneratedCode('');
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
-    fetchCode();
-  }, [selectedApi, selectedLang]);
+    void fetchCode();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedApi, selectedLang, retryCount]);
 
   const getInstallCommand = () => {
     switch (selectedLang) {
@@ -154,10 +160,7 @@ function SdkGeneratorTool() {
                   </h3>
                   <p className="text-sm text-muted-foreground max-w-md">{error}</p>
                   <button
-                    onClick={() => {
-                      setError(null);
-                      setSelectedApi(selectedApi);
-                    }}
+                    onClick={() => setRetryCount((count) => count + 1)}
                     className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
                   >
                     Retry
