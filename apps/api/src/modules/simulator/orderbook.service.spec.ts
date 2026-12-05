@@ -68,17 +68,22 @@ function tradeRecord(overrides: Record<string, unknown> = {}) {
 }
 
 function horizonRecordsResponse(records: unknown[]) {
-  return {
-    ok: true,
-    json: async () => ({ _embedded: { records } }),
-  };
+  return Response.json({ _embedded: { records } });
 }
+
+// Keep the real guarded fetch path, but don't resolve public hosts during unit tests.
+jest.mock('dns/promises', () => ({
+  lookup: jest.fn().mockResolvedValue([{ address: '203.0.113.10', family: 4 }]),
+}));
 
 describe('OrderbookService', () => {
   let service: OrderbookService;
+  let horizonFetch: jest.SpiedFunction<typeof fetch>;
 
   beforeEach(() => {
-    jest.restoreAllMocks();
+    horizonFetch = jest
+      .spyOn(global, 'fetch')
+      .mockRejectedValue(new Error('Unexpected Horizon request in test'));
     jest.clearAllMocks();
     // Suites that drive the cached paths directly expect a connected client;
     // the `onModuleInit` suite below flips this back to a cold client.
@@ -91,16 +96,14 @@ describe('OrderbookService', () => {
     if ((service as any).pollInterval) {
       clearInterval((service as any).pollInterval);
     }
+    jest.restoreAllMocks();
   });
 
   describe('getOrderbook', () => {
     it('computes spread, mid price, and cumulative levels from Horizon', async () => {
       (service as any).redisClient = mockRedisClient;
       mockRedisClient.zAdd.mockResolvedValue(undefined);
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => horizonOrderBookResponse(),
-      });
+      horizonFetch.mockImplementation(async () => Response.json(horizonOrderBookResponse()));
 
       const result = await service.getOrderbook(
         'XLM',
@@ -138,16 +141,15 @@ describe('OrderbookService', () => {
     it('gives a low liquidity score for a thin book', async () => {
       (service as any).redisClient = mockRedisClient;
       mockRedisClient.zAdd.mockResolvedValue(undefined);
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
+      horizonFetch.mockResolvedValueOnce(
+        Response.json({
           bids: [{ price: '0.10', amount: '1' }],
           asks: [
             { price: '0.11', amount: '1' },
             { price: '5.00', amount: '10000' },
           ],
         }),
-      });
+      );
 
       const result = await service.getOrderbook('XLM', 'USDC:ISSUER', 'testnet');
       expect(result.liquidityScore).toBeLessThan(20);
@@ -156,9 +158,8 @@ describe('OrderbookService', () => {
     it('gives a high liquidity score for a deep, tight book', async () => {
       (service as any).redisClient = mockRedisClient;
       mockRedisClient.zAdd.mockResolvedValue(undefined);
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
+      horizonFetch.mockResolvedValueOnce(
+        Response.json({
           bids: [
             { price: '0.100', amount: '1000' },
             { price: '0.0995', amount: '1000' },
@@ -168,7 +169,7 @@ describe('OrderbookService', () => {
             { price: '0.1015', amount: '1000' },
           ],
         }),
-      });
+      );
 
       const result = await service.getOrderbook('XLM', 'USDC:ISSUER', 'testnet');
       expect(result.liquidityScore).toBeGreaterThan(70);
@@ -182,12 +183,12 @@ describe('OrderbookService', () => {
     });
 
     it('keeps the Horizon status when the order book error body is not JSON', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-        statusText: 'Service Unavailable',
-        text: async () => '<html>temporarily unavailable</html>',
-      });
+      horizonFetch.mockResolvedValueOnce(
+        new Response('<html>temporarily unavailable</html>', {
+          status: 503,
+          statusText: 'Service Unavailable',
+        }),
+      );
 
       await expect(service.getOrderbook('XLM', 'USDC:ISSUER', 'testnet')).rejects.toThrow(
         'Horizon error (503): <html>temporarily unavailable</html>',
@@ -259,10 +260,7 @@ describe('OrderbookService', () => {
     it('registers the polled pair under the canonical key the sampler uses', async () => {
       (service as any).redisClient = mockRedisClient;
       mockRedisClient.zAdd.mockResolvedValue(undefined);
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => horizonOrderBookResponse(),
-      });
+      horizonFetch.mockImplementation(async () => Response.json(horizonOrderBookResponse()));
 
       await service.getOrderbook('XLM', `USDC:${COUNTER_ACCOUNT}`, 'testnet');
 
@@ -314,10 +312,7 @@ describe('OrderbookService', () => {
       ]);
       mockRedisClient.lPush.mockResolvedValue(undefined);
       mockRedisClient.lTrim.mockResolvedValue(undefined);
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => horizonOrderBookResponse(),
-      });
+      horizonFetch.mockImplementation(async () => Response.json(horizonOrderBookResponse()));
 
       await service.onModuleInit();
 
@@ -383,7 +378,7 @@ describe('OrderbookService', () => {
     const pair = { selling: 'XLM', buying: 'USDC:ISSUER' };
 
     it('returns mapped trade rows with ledger, close time, assets, amounts, accounts, side, and type', async () => {
-      global.fetch = jest.fn().mockResolvedValue(
+      horizonFetch.mockResolvedValue(
         horizonRecordsResponse([
           tradeRecord({
             id: '200-0',
@@ -420,8 +415,7 @@ describe('OrderbookService', () => {
     });
 
     it('queries mainnet Horizon when network is mainnet', async () => {
-      const fetchSpy = jest.fn().mockResolvedValue(horizonRecordsResponse([]));
-      global.fetch = fetchSpy;
+      const fetchSpy = horizonFetch.mockResolvedValueOnce(horizonRecordsResponse([]));
 
       await service.getTrades({ ...pair, network: 'mainnet' });
 
@@ -432,7 +426,7 @@ describe('OrderbookService', () => {
     });
 
     it('returns an empty tape when Horizon has no trades', async () => {
-      global.fetch = jest.fn().mockResolvedValue(horizonRecordsResponse([]));
+      horizonFetch.mockResolvedValueOnce(horizonRecordsResponse([]));
 
       const result = await service.getTrades({ ...pair, network: 'testnet' });
 
@@ -442,8 +436,7 @@ describe('OrderbookService', () => {
     });
 
     it('applies the side filter server-side across pages', async () => {
-      const fetchMock = jest
-        .fn()
+      const fetchMock = horizonFetch
         .mockResolvedValueOnce(
           horizonRecordsResponse([
             tradeRecord({ id: '1-0', paging_token: '1-0', base_is_seller: false }),
@@ -456,7 +449,6 @@ describe('OrderbookService', () => {
             tradeRecord({ id: '2-1', paging_token: '2-1', base_is_seller: true }),
           ]),
         );
-      global.fetch = fetchMock;
 
       const result = await service.getTrades({
         ...pair,
@@ -473,7 +465,7 @@ describe('OrderbookService', () => {
     });
 
     it('applies the account filter server-side', async () => {
-      global.fetch = jest.fn().mockResolvedValue(
+      horizonFetch.mockResolvedValue(
         horizonRecordsResponse([
           tradeRecord({
             id: '1-0',
@@ -506,7 +498,7 @@ describe('OrderbookService', () => {
 
     it('applies the time window server-side and ends the scan when the window closes', async () => {
       const inWindowSeconds = Math.floor(Date.parse('2026-01-10T12:00:00Z') / 1000);
-      global.fetch = jest.fn().mockResolvedValue(
+      horizonFetch.mockResolvedValue(
         horizonRecordsResponse([
           tradeRecord({
             id: '1-0',
@@ -537,14 +529,12 @@ describe('OrderbookService', () => {
     });
 
     it('returns a stable cursor when the page limit is reached', async () => {
-      global.fetch = jest
-        .fn()
-        .mockResolvedValue(
-          horizonRecordsResponse([
-            tradeRecord({ id: '1-0', paging_token: '1-0' }),
-            tradeRecord({ id: '1-1', paging_token: '1-1' }),
-          ]),
-        );
+      horizonFetch.mockResolvedValue(
+        horizonRecordsResponse([
+          tradeRecord({ id: '1-0', paging_token: '1-0' }),
+          tradeRecord({ id: '1-1', paging_token: '1-1' }),
+        ]),
+      );
 
       const result = await service.getTrades({ ...pair, network: 'testnet', limit: 2 });
 
@@ -552,7 +542,7 @@ describe('OrderbookService', () => {
       expect(result.nextCursor).toBe('1-1');
       expect(result.hasMore).toBe(true);
       expect(result.truncated).toBe(false);
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(horizonFetch).toHaveBeenCalledTimes(1);
     });
 
     it('bounds the scan to a fixed number of Horizon pages', async () => {
@@ -564,14 +554,7 @@ describe('OrderbookService', () => {
           tradeRecord({ id: 'd', paging_token: 'd', base_is_seller: false }),
           tradeRecord({ id: 'e', paging_token: 'e', base_is_seller: false }),
         ]);
-      const fetchMock = jest
-        .fn()
-        .mockResolvedValue(page())
-        .mockResolvedValue(page())
-        .mockResolvedValue(page())
-        .mockResolvedValue(page())
-        .mockResolvedValue(page());
-      global.fetch = fetchMock;
+      const fetchMock = horizonFetch.mockImplementation(async () => page());
 
       const result = await service.getTrades({
         ...pair,
@@ -594,12 +577,9 @@ describe('OrderbookService', () => {
     });
 
     it('returns 400 when Horizon is unavailable', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: false,
-        status: 504,
-        statusText: 'Gateway Timeout',
-        text: async () => 'upstream timeout',
-      });
+      horizonFetch.mockResolvedValueOnce(
+        new Response('upstream timeout', { status: 504, statusText: 'Gateway Timeout' }),
+      );
 
       await expect(service.getTrades({ ...pair, network: 'testnet' })).rejects.toThrow(
         'Horizon error (504)',
@@ -611,7 +591,7 @@ describe('OrderbookService', () => {
     const pair = { selling: 'XLM', buying: 'USDC:ISSUER' };
 
     function mockBook(book: ReturnType<typeof horizonOrderBookResponse>) {
-      global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => book });
+      horizonFetch.mockResolvedValueOnce(Response.json(book));
     }
 
     it('fills a buy completely at the best ask with zero price impact', async () => {

@@ -1,24 +1,35 @@
 import { SimulatorService } from './simulator.service';
 import { BadRequestException } from '@nestjs/common';
 
+// Keep the real guarded fetch path, but don't resolve public hosts during unit tests.
+jest.mock('dns/promises', () => ({
+  lookup: jest.fn().mockResolvedValue([{ address: '203.0.113.10', family: 4 }]),
+}));
+
 describe('SimulatorService', () => {
   let service: SimulatorService;
+  let horizonFetch: jest.SpiedFunction<typeof fetch>;
 
   beforeEach(() => {
-    jest.restoreAllMocks();
+    horizonFetch = jest
+      .spyOn(global, 'fetch')
+      .mockRejectedValue(new Error('Unexpected Horizon request in test'));
     service = new SimulatorService();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   describe('simulateFee', () => {
     it('returns fee stats from Horizon', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
+      horizonFetch.mockResolvedValueOnce(
+        Response.json({
           last_ledger_base_fee: '100',
           fee_charged: { p10: '100', p50: '200', p90: '500', p99: '1000' },
           last_ledger: 12345,
         }),
-      });
+      );
 
       const result = await service.simulateFee(3, 'testnet');
 
@@ -35,22 +46,21 @@ describe('SimulatorService', () => {
     });
 
     it('throws on Horizon error', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-        statusText: 'Internal Server Error',
-        text: async () => '',
-      });
+      horizonFetch.mockResolvedValueOnce(
+        new Response('', { status: 500, statusText: 'Internal Server Error' }),
+      );
 
-      await expect(service.simulateFee(1, 'testnet')).rejects.toThrow(BadRequestException);
+      const result = service.simulateFee(1, 'testnet');
+
+      await expect(result).rejects.toThrow(BadRequestException);
+      await expect(result).rejects.toThrow('Horizon error (500): Internal Server Error');
     });
   });
 
   describe('simulateStrictSend', () => {
     it('returns paths from Horizon', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
+      horizonFetch.mockResolvedValueOnce(
+        Response.json({
           _embedded: {
             records: [
               {
@@ -65,7 +75,7 @@ describe('SimulatorService', () => {
             ],
           },
         }),
-      });
+      );
 
       const result = await service.simulateStrictSend({
         sourceAsset: 'XLM',
@@ -80,27 +90,24 @@ describe('SimulatorService', () => {
     });
 
     it('throws when no paths found', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ _embedded: { records: [] } }),
+      horizonFetch.mockResolvedValueOnce(Response.json({ _embedded: { records: [] } }));
+
+      const result = service.simulateStrictSend({
+        sourceAsset: 'XLM',
+        sourceAmount: '100',
+        destAsset: 'USDC:GISSUER',
+        network: 'testnet',
       });
 
-      await expect(
-        service.simulateStrictSend({
-          sourceAsset: 'XLM',
-          sourceAmount: '100',
-          destAsset: 'USDC:GISSUER',
-          network: 'testnet',
-        }),
-      ).rejects.toThrow(BadRequestException);
+      await expect(result).rejects.toThrow(BadRequestException);
+      await expect(result).rejects.toThrow('No path found from XLM to USDC:GISSUER on testnet');
     });
   });
 
   describe('simulateStrictReceive', () => {
     it('returns paths from Horizon', async () => {
-      global.fetch = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
+      horizonFetch.mockResolvedValueOnce(
+        Response.json({
           _embedded: {
             records: [
               {
@@ -115,7 +122,7 @@ describe('SimulatorService', () => {
             ],
           },
         }),
-      });
+      );
 
       const result = await service.simulateStrictReceive({
         sourceAsset: 'XLM',
