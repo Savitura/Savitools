@@ -31,6 +31,7 @@ export class Sep24DebuggerController {
   }
 
   @Get('sessions/:id/timeline')
+  @ApiOperation({ summary: 'Get the status timeline of a SEP-24 session' })
   getTimeline(@Param('id') id: string) {
     return {
       sessionId: id,
@@ -39,16 +40,19 @@ export class Sep24DebuggerController {
   }
 
   @Get('sessions/:id/export')
+  @ApiOperation({ summary: 'Export a SEP-24 session transcript' })
   exportTimeline(@Param('id') id: string) {
     return this.service.exportTimeline(id);
   }
 
   @Post('sessions/:id/poll')
+  @ApiOperation({ summary: 'Poll the anchor for the latest SEP-24 transaction status' })
   async pollStatus(@Param('id') id: string, @Body() dto: PollStatusDto) {
     return this.service.pollStatus(dto.sessionId ?? id, dto.jwt ?? dto.sep10Jwt);
   }
 
   @Delete('sessions/:id')
+  @ApiOperation({ summary: 'Stop and discard a SEP-24 debugger session' })
   cancelSession(@Param('id') id: string) {
     const session = this.service.cancelSession(id);
     return {

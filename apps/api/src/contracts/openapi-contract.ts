@@ -73,6 +73,56 @@ export interface OpenApiModuleFixture {
   validationError: OpenApiEndpointFixture;
 }
 
+/** `$ref` of the shared error envelope (see `config/openapi.config.ts`). */
+export const OPENAPI_ERROR_SCHEMA_REF = '#/components/schemas/ApiErrorEnvelope';
+
+function referencesErrorSchema(response: OpenApiResponseLike | undefined, ref: string): boolean {
+  const content = response?.content;
+  if (!content || typeof content !== 'object') return false;
+  return Object.values(content as Record<string, { schema?: { $ref?: unknown } }>).some(
+    (media) => media?.schema?.$ref === ref,
+  );
+}
+
+/**
+ * Coverage gate for every operation in the generated document: each one must
+ * carry non-empty `tags` and a `summary`, and declare at least one 4xx/5xx
+ * response whose body references the standardized error envelope schema.
+ * Returns one human-readable problem per gap (empty when fully covered).
+ */
+export function validateOpenApiOperationCoverage(
+  document: OpenApiDocumentLike,
+  errorSchemaRef: string = OPENAPI_ERROR_SCHEMA_REF,
+): string[] {
+  const errors: string[] = [];
+  for (const { method, path, operation } of collectDocumentedOperations(document)) {
+    const label = `${method.toUpperCase()} ${path}`;
+
+    const tags = operation.tags;
+    if (!Array.isArray(tags) || tags.length === 0 || tags.some((tag) => !String(tag).trim())) {
+      errors.push(`${label}: missing or empty tags`);
+    }
+
+    const summary = operation.summary;
+    if (typeof summary !== 'string' || summary.trim() === '') {
+      errors.push(`${label}: missing or empty summary`);
+    }
+
+    const errorResponses = Object.entries(operation.responses ?? {}).filter(([code]) => {
+      const status = Number(code);
+      return Number.isInteger(status) && status >= 400 && status < 600;
+    });
+    if (errorResponses.length === 0) {
+      errors.push(`${label}: missing 4xx/5xx error response`);
+    } else if (
+      !errorResponses.some(([, response]) => referencesErrorSchema(response, errorSchemaRef))
+    ) {
+      errors.push(`${label}: 4xx/5xx responses do not reference ${errorSchemaRef}`);
+    }
+  }
+  return errors;
+}
+
 const OPENAPI_METHODS: readonly OpenApiHttpMethod[] = [
   'get',
   'post',

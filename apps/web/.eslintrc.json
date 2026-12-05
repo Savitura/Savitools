@@ -1,3 +1,29 @@
 {
-  "extends": "next/core-web-vitals"
+  "extends": "next/core-web-vitals",
+  "rules": {
+    "no-console": "error"
+  },
+  "overrides": [
+    {
+      // The error boundary and the client error reporter are the sanctioned
+      // sinks for surfacing caught errors in the browser console.
+      "files": ["src/components/tools/error-boundary.tsx", "src/lib/client-error-reporter.ts"],
+      "rules": {
+        "no-console": ["error", { "allow": ["warn", "error"] }]
+      }
+    },
+    {
+      // Tests stub and assert on console output.
+      "files": [
+        "src/**/__tests__/**",
+        "src/**/*.test.ts",
+        "src/**/*.test.tsx",
+        "src/**/*.spec.ts",
+        "src/**/*.spec.tsx"
+      ],
+      "rules": {
+        "no-console": "off"
+      }
+    }
+  ]
 }

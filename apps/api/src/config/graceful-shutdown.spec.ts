@@ -1,4 +1,10 @@
-import { INestApplication, Injectable, OnApplicationShutdown, OnModuleDestroy } from '@nestjs/common';
+import {
+  INestApplication,
+  Injectable,
+  Module,
+  OnApplicationShutdown,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { readFileSync } from 'fs';
@@ -66,6 +72,68 @@ describe('enableGracefulShutdown', () => {
     expect(probe.destroyed).toBe(1);
     expect(probe.shutdowns).toEqual(['SIGTERM']);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('on SIGTERM drains the BullMQ worker and quits its Redis connection, then closes HTTP, then destroys TypeORM', async () => {
+    const order: string[] = [];
+
+    // Mirrors the real shutdown wiring: `NotificationWorkerService` drains its
+    // BullMQ worker in `onModuleDestroy` (closing the worker also quits the
+    // worker's own Redis connection), while `@nestjs/typeorm` destroys the
+    // DataSource in `onApplicationShutdown`.
+    const workerRedis = { quit: jest.fn(async () => void order.push('redis:quit')) };
+    const bullWorker = {
+      close: jest.fn(async () => {
+        order.push('bullmq:worker-close');
+        await workerRedis.quit();
+      }),
+    };
+    const dataSource = { destroy: jest.fn(async () => void order.push('typeorm:destroy')) };
+
+    @Injectable()
+    class FakeQueueWorker implements OnModuleDestroy {
+      async onModuleDestroy(): Promise<void> {
+        await bullWorker.close();
+      }
+    }
+
+    @Module({ providers: [FakeQueueWorker] })
+    class FakeQueueModule {}
+
+    @Injectable()
+    class FakeTypeOrmCore implements OnApplicationShutdown {
+      async onApplicationShutdown(): Promise<void> {
+        await dataSource.destroy();
+      }
+    }
+
+    @Module({ providers: [FakeTypeOrmCore] })
+    class FakeDatabaseModule {}
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [FakeDatabaseModule, FakeQueueModule],
+    }).compile();
+    const app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    const close = jest.spyOn(app.getHttpAdapter(), 'close').mockImplementation(async () => {
+      order.push('http:close');
+    });
+
+    enableGracefulShutdown(app);
+    await app.init();
+
+    process.emit('SIGTERM', 'SIGTERM');
+    await waitFor(() => kill.mock.calls.length > 0);
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(bullWorker.close).toHaveBeenCalledTimes(1);
+    expect(workerRedis.quit).toHaveBeenCalledTimes(1);
+    expect(dataSource.destroy).toHaveBeenCalledTimes(1);
+    // Nest's signal handler runs onModuleDestroy hooks, then closes the HTTP
+    // adapter, then onApplicationShutdown hooks: in-flight jobs drain and their
+    // Redis connection is released before the server stops accepting work, and
+    // the database outlives both so jobs can still persist their results.
+    expect(order).toEqual(['bullmq:worker-close', 'redis:quit', 'http:close', 'typeorm:destroy']);
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGTERM');
   });
 
   it('stays unreachable without the call, which is the bug this guards against', async () => {
