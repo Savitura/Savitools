@@ -56,56 +56,68 @@ function formatSize(bytes) {
 async function main() {
   const legacyManifest = await readManifest('build-manifest.json');
   const appManifest = await readManifest('app-build-manifest.json');
-  const routes = new Map();
   if (!Array.isArray(legacyManifest.rootMainFiles)) {
     throw new Error('Next.js build-manifest.json does not contain rootMainFiles');
   }
-  const sharedRootFiles = legacyManifest.rootMainFiles;
+  const pages = assertPages(legacyManifest, 'build-manifest.json');
+  const appPages = assertPages(appManifest, 'app-build-manifest.json');
+  const routers = [
+    {
+      name: 'Pages Router',
+      pages,
+      rootFiles: pages['/_app'] ?? [],
+    },
+    {
+      name: 'App Router',
+      pages: appPages,
+      rootFiles: legacyManifest.rootMainFiles,
+    },
+  ];
+  const fileSizes = new Map();
+  const sortedRoutes = [];
+  let sharedSize = 0;
 
-  for (const [name, manifest] of [
-    ['build-manifest.json', legacyManifest],
-    ['app-build-manifest.json', appManifest],
-  ]) {
-    for (const [route, files] of Object.entries(assertPages(manifest, name))) {
-      if (!Array.isArray(files)) {
-        throw new Error(`Invalid asset list for route ${route} in ${name}`);
+  async function sizeOf(files) {
+    let size = 0;
+    for (const file of files) {
+      if (!fileSizes.has(file)) fileSizes.set(file, await getJavaScriptSize(file));
+      size += fileSizes.get(file);
+    }
+    return size;
+  }
+
+  function jsFiles(files, label) {
+    if (!Array.isArray(files) || files.some((file) => typeof file !== 'string')) {
+      throw new Error(`Invalid asset list for ${label}`);
+    }
+    return files.filter((file) => file.endsWith('.js'));
+  }
+
+  for (const router of routers) {
+    const rootFiles = jsFiles(router.rootFiles, `${router.name} root`);
+    let commonFiles;
+    for (const [route, files] of Object.entries(router.pages)) {
+      if (router.name === 'Pages Router' && /^\/(?:_app|_error|_document)$/.test(route)) {
+        continue;
       }
-      if (/^\/(?:_app|_error|_document)$/.test(route)) continue;
-      const routeFiles = routes.get(route) ?? new Set();
-      for (const file of files) {
-        if (typeof file !== 'string') {
-          throw new Error(`Invalid asset entry for route ${route} in ${name}`);
-        }
-        routeFiles.add(file);
-      }
-      routes.set(route, routeFiles);
+      const assets = new Set([...rootFiles, ...jsFiles(files, `${router.name} ${route}`)]);
+      sortedRoutes.push({ route, size: await sizeOf(assets) });
+      // "Shared" is the common initial payload, not the union of chunks reused
+      // by any two pages (such as the localized and default URLs of one tool).
+      commonFiles = commonFiles
+        ? new Set([...commonFiles].filter((file) => assets.has(file)))
+        : assets;
+    }
+    // A visitor loads only one router's bootstrap. Budget the larger shared
+    // payload instead of combining separate entry points into one bundle.
+    if (commonFiles) {
+      sharedSize = Math.max(sharedSize, await sizeOf(commonFiles));
     }
   }
 
-  if (routes.size === 0) {
+  if (sortedRoutes.length === 0) {
     throw new Error('No Next.js routes found in build manifests');
   }
-
-  const fileSizes = new Map();
-  const routeFiles = new Map();
-  const references = new Map();
-  for (const [route, files] of routes) {
-    for (const file of sharedRootFiles) files.add(file);
-    const jsFiles = new Set([...files].filter((file) => file.endsWith('.js')));
-    routeFiles.set(route, jsFiles);
-
-    for (const file of jsFiles) {
-      if (!fileSizes.has(file)) {
-        const size = await getJavaScriptSize(file);
-        fileSizes.set(file, size);
-      }
-      references.set(file, (references.get(file) ?? 0) + 1);
-    }
-  }
-
-  const sharedSize = [...references.entries()]
-    .filter(([, count]) => count > 1)
-    .reduce((total, [file]) => total + fileSizes.get(file), 0);
   let failed = false;
   let warned = false;
 
@@ -118,24 +130,15 @@ async function main() {
     warned = true;
   }
 
-  const sortedRoutes = [...routeFiles.entries()]
-    .map(([route, files]) => ({
-      route,
-      size: [...files].reduce((total, file) => total + fileSizes.get(file), 0),
-    }))
-    .sort((left, right) => right.size - left.size);
+  sortedRoutes.sort((left, right) => right.size - left.size);
 
   for (const { route, size } of sortedRoutes) {
     console.log(`${route}: ${formatSize(size)}`);
     if (size > BUDGETS.routeFailure) {
-      console.error(
-        `::error::Route ${route} exceeds ${formatSize(BUDGETS.routeFailure)}`,
-      );
+      console.error(`::error::Route ${route} exceeds ${formatSize(BUDGETS.routeFailure)}`);
       failed = true;
     } else if (size > BUDGETS.routeWarning) {
-      console.warn(
-        `::warning::Route ${route} exceeds ${formatSize(BUDGETS.routeWarning)}`,
-      );
+      console.warn(`::warning::Route ${route} exceeds ${formatSize(BUDGETS.routeWarning)}`);
       warned = true;
     }
   }
