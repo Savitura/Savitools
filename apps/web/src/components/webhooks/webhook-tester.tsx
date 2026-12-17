@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { addRecentItem } from '@/lib/recent-items';
 import { useCommandPalette, ShortcutBadge } from '@/components/command-palette';
 import {
@@ -153,6 +154,7 @@ export function WebhookTester() {
   const [templateNameInput, setTemplateNameInput] = useState('');
   const [templateDescInput, setTemplateDescInput] = useState('');
   const [templateSavedMsg, setTemplateSavedMsg] = useState(false);
+  const templateNameInputRef = useRef<HTMLInputElement>(null);
 
   const [eventDropdownOpen, setEventDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -490,13 +492,93 @@ export function WebhookTester() {
               <Clock className="h-4 w-4 text-primary" /> Payload & Templates
             </h3>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSaveTemplateModal(true)}
-                className="flex items-center gap-1 text-xs rounded border border-border px-2.5 py-1 text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Save className="h-3 w-3" /> Save as Template
-              </button>
+              <Dialog.Root open={saveTemplateModal} onOpenChange={setSaveTemplateModal}>
+                <Dialog.Trigger asChild>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 text-xs rounded border border-border px-2.5 py-1 text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <Save className="h-3 w-3" aria-hidden="true" /> Save as Template
+                  </button>
+                </Dialog.Trigger>
+                <Dialog.Portal>
+                  <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+                  <Dialog.Content
+                    aria-modal="true"
+                    onOpenAutoFocus={(event) => {
+                      event.preventDefault();
+                      templateNameInputRef.current?.focus();
+                    }}
+                    className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-card p-6 space-y-4 shadow-xl"
+                  >
+                    <Dialog.Title className="text-base font-semibold text-foreground">
+                      Save Payload as Template
+                    </Dialog.Title>
+                    <Dialog.Description className="sr-only">
+                      Save the current webhook payload as a reusable template.
+                    </Dialog.Description>
+                    {templateSavedMsg ? (
+                      <div className="p-4 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs text-center font-medium">
+                        Template successfully saved!
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div>
+                          <label
+                            htmlFor="webhook-template-name"
+                            className="block text-xs font-medium text-muted-foreground mb-1"
+                          >
+                            Event Type / Template Name
+                          </label>
+                          <input
+                            ref={templateNameInputRef}
+                            id="webhook-template-name"
+                            type="text"
+                            value={templateNameInput}
+                            onChange={(e) => setTemplateNameInput(e.target.value)}
+                            placeholder="e.g. custom.stellar.payment"
+                            className="w-full rounded border border-input bg-background px-3 py-2 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="webhook-template-description"
+                            className="block text-xs font-medium text-muted-foreground mb-1"
+                          >
+                            Description
+                          </label>
+                          <input
+                            id="webhook-template-description"
+                            type="text"
+                            value={templateDescInput}
+                            onChange={(e) => setTemplateDescInput(e.target.value)}
+                            placeholder="Describe what this webhook represents"
+                            className="w-full rounded border border-input bg-background px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2">
+                          <Dialog.Close asChild>
+                            <button
+                              type="button"
+                              className="rounded border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+                            >
+                              Cancel
+                            </button>
+                          </Dialog.Close>
+                          <button
+                            type="button"
+                            onClick={handleSaveTemplate}
+                            disabled={!templateNameInput.trim()}
+                            className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          >
+                            Save Template
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </Dialog.Content>
+                </Dialog.Portal>
+              </Dialog.Root>
             </div>
           </div>
 
@@ -909,10 +991,14 @@ export function WebhookTester() {
                       : 'border-border hover:border-muted-foreground/50',
                   )}
                 >
-                  <div
-                    className="flex-1 cursor-pointer truncate mr-2"
+                  <button
+                    type="button"
+                    aria-label={`Inspect ${item.eventType} webhook`}
+                    aria-pressed={selectedHistoryId === item.id}
+                    className="min-w-0 flex-1 cursor-pointer truncate mr-2 text-left"
                     onClick={() => {
                       setResult(item);
+                      setSelectedHistoryId(item.id);
                       setEndpointUrl(item.endpointUrl);
                       setDraft(formatJson(item.payload), item.eventType);
                       restoreMethodFromHistory(item.method);
@@ -948,10 +1034,11 @@ export function WebhookTester() {
                     <div className="text-[11px] text-muted-foreground truncate mt-0.5">
                       {item.endpointUrl}
                     </div>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleReplay(item.id)}
+                    aria-label={`Replay ${item.eventType} webhook`}
                     title="Replay webhook"
                     className="rounded border border-border p-1.5 text-muted-foreground hover:text-foreground hover:border-muted-foreground transition-colors"
                   >
@@ -964,63 +1051,6 @@ export function WebhookTester() {
         </div>
       </div>
 
-      {/* Save Template Modal */}
-      {saveTemplateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-lg border border-border bg-card p-6 space-y-4 shadow-xl">
-            <h3 className="text-base font-semibold text-foreground">Save Payload as Template</h3>
-            {templateSavedMsg ? (
-              <div className="p-4 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs text-center font-medium">
-                Template successfully saved!
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-muted-foreground mb-1">
-                    Event Type / Template Name
-                  </label>
-                  <input
-                    type="text"
-                    value={templateNameInput}
-                    onChange={(e) => setTemplateNameInput(e.target.value)}
-                    placeholder="e.g. custom.stellar.payment"
-                    className="w-full rounded border border-input bg-background px-3 py-2 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-muted-foreground mb-1">
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    value={templateDescInput}
-                    onChange={(e) => setTemplateDescInput(e.target.value)}
-                    placeholder="Describe what this webhook represents"
-                    className="w-full rounded border border-input bg-background px-3 py-2 text-xs"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSaveTemplateModal(false)}
-                    className="rounded border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveTemplate}
-                    disabled={!templateNameInput.trim()}
-                    className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                  >
-                    Save Template
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
