@@ -129,7 +129,7 @@ describe('SDK generators', () => {
         'requests.delete',
       ],
       query: 'params={"include": "details"}',
-      responseType: 'class GetItemsIdResponse(TypedDict',
+      responseType: 'class GetItemsIdResponse(_GetItemsIdResponseRequired, _GetItemsIdResponseOptional)',
       responseField: 'id: str',
       arrayResponse: 'PutItemsIdResponse = List[str]',
     },

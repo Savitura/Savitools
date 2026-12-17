@@ -20,9 +20,44 @@ function pyLiteral(value: unknown): string {
   return JSON.stringify(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
-function pyIdentifier(value: string): string {
-  const identifier = value.replace(/[^a-zA-Z0-9_]/g, '_');
-  return /^[a-zA-Z_]/.test(identifier) ? identifier : `field_${identifier}`;
+const PY_KEYWORDS = new Set([
+  'False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break',
+  'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for',
+  'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not',
+  'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield',
+]);
+
+/** True when `key` can be written as a class-body field name unchanged. */
+function isPyIdentifier(key: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && !PY_KEYWORDS.has(key);
+}
+
+interface TypedDictField {
+  key: string;
+  type: string;
+}
+
+/**
+ * Emits one TypedDict that keeps every key exactly as serialized. The class
+ * syntax is used when all keys are valid identifiers; otherwise the functional
+ * syntax, which accepts arbitrary string keys such as "user-id".
+ */
+function emitTypedDict(
+  name: string,
+  fields: TypedDictField[],
+  total: boolean,
+): string {
+  const totalArg = total ? '' : ', total=False';
+  if (fields.every((field) => isPyIdentifier(field.key))) {
+    const body = fields.length
+      ? fields.map((field) => `    ${field.key}: ${field.type}`).join('\n')
+      : '    pass';
+    return `class ${name}(TypedDict${totalArg}):\n${body}\n\n`;
+  }
+  const entries = fields
+    .map((field) => `${pyLiteral(field.key)}: ${field.type}`)
+    .join(', ');
+  return `${name} = TypedDict(${JSON.stringify(name)}, {${entries}}${totalArg})\n\n`;
 }
 
 export class PythonGenerator implements CodeGenerator {
@@ -82,11 +117,24 @@ export class PythonGenerator implements CodeGenerator {
     schema: JsonSchema,
     spec: OpenApiSpec,
   ): string {
-    const lines = Object.entries(schema.properties ?? {}).map(
-      ([key, value]) =>
-        `    ${pyIdentifier(key)}: ${schemaToPython(value, spec)}`,
+    const requiredKeys = new Set(schema.required ?? []);
+    const required: TypedDictField[] = [];
+    const optional: TypedDictField[] = [];
+    for (const [key, value] of Object.entries(schema.properties ?? {})) {
+      const field = { key, type: schemaToPython(value, spec) };
+      (requiredKeys.has(key) ? required : optional).push(field);
+    }
+
+    if (!required.length) return emitTypedDict(name, optional, false);
+    if (!optional.length) return emitTypedDict(name, required, true);
+
+    // Mixed requiredness: required keys in a total base, optional in a
+    // total=False base, combined by a final class (works on Python 3.9+).
+    return (
+      emitTypedDict(`_${name}Required`, required, true) +
+      emitTypedDict(`_${name}Optional`, optional, false) +
+      `class ${name}(_${name}Required, _${name}Optional):\n    pass\n\n`
     );
-    return `class ${name}(TypedDict, total=False):\n${lines.join('\n')}\n\n`;
   }
 
   private body(operation: OpenApiOperation, spec: OpenApiSpec): string {
