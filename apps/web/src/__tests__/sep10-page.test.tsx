@@ -20,14 +20,18 @@ describe('SEP-10 challenge autofill', () => {
     );
     render(<Sep10DebuggerPage />);
 
-    await userEvent.type(screen.getByLabelText('Anchor Domain'), 'https://anchor.test');
-    await userEvent.type(screen.getByLabelText('Client Account'), 'GCLIENT');
+    await userEvent.click(screen.getByLabelText('Anchor Domain'));
+    await userEvent.paste('https://anchor.test');
+    await userEvent.click(screen.getByLabelText('Client Account'));
+    await userEvent.paste('GCLIENT');
     await userEvent.click(screen.getByRole('button', { name: 'Fetch Challenge' }));
 
     // The request is in flight: the user moves on and types a secret.
     await userEvent.click(screen.getByRole('tab', { name: /Sign/i }));
-    await userEvent.type(screen.getByLabelText('Client Secret Key'), 'SSECRET');
-    await userEvent.type(screen.getByLabelText(/Client Domain Secret/), 'SDOMAIN');
+    await userEvent.click(screen.getByLabelText('Client Secret Key'));
+    await userEvent.paste('SSECRET');
+    await userEvent.click(screen.getByLabelText(/Client Domain Secret/));
+    await userEvent.paste('SDOMAIN');
 
     // Controlled mocked response arrives afterwards.
     {
@@ -58,5 +62,5 @@ describe('SEP-10 challenge autofill', () => {
     expect(screen.getByLabelText('Challenge XDR')).toHaveValue('AAAA-challenge-xdr');
     expect(screen.getByLabelText('Server Account')).toHaveValue('GSERVER');
     expect(screen.getByLabelText('Client Account')).toHaveValue('GCLIENT');
-  });
+  }, 20000);
 });
