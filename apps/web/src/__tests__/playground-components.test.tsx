@@ -1,13 +1,23 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CopyCurlButton } from '@/components/playground/copy-curl-button';
 import { EndpointBrowser } from '@/components/playground/endpoint-browser';
 import { KeyManager } from '@/components/playground/key-manager';
+import { PlaygroundTool } from '@/components/playground/playground-tool';
+import { RequestBuilder } from '@/components/playground/request-builder';
 import { ResponsePanel } from '@/components/playground/response-panel';
-import { deletePlaygroundApiKey, listPlaygroundApiKeys, savePlaygroundApiKey } from '@/lib/api';
+import {
+  deletePlaygroundApiKey,
+  fetchPlaygroundSpec,
+  listPlaygroundApiKeys,
+  proxyPlaygroundRequest,
+  savePlaygroundApiKey,
+} from '@/lib/api';
 
 jest.mock('@/lib/api', () => ({
   deletePlaygroundApiKey: jest.fn(),
+  fetchPlaygroundSpec: jest.fn(),
   listPlaygroundApiKeys: jest.fn(),
+  proxyPlaygroundRequest: jest.fn(),
   savePlaygroundApiKey: jest.fn(),
 }));
 
@@ -81,7 +91,7 @@ it('creates and revokes a provider key', async () => {
   await waitFor(() => expect(screen.queryByText('Sandbox')).not.toBeInTheDocument());
 });
 
-it('shows the response body, headers, status and latency', () => {
+it('shows the response body, headers, status and latency with accessible tab state', () => {
   render(
     <ResponsePanel
       error={null}
@@ -95,8 +105,146 @@ it('shows the response body, headers, status and latency', () => {
   );
   expect(screen.getByText('200')).toBeInTheDocument();
   expect(screen.getByText('42ms')).toBeInTheDocument();
-  expect(screen.getByText(/"ok": true/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Headers' }));
-  expect(screen.getByText(/x-request-id/)).toBeInTheDocument();
-  expect(screen.getByText(/abc/)).toBeInTheDocument();
+
+  const bodyTab = screen.getByRole('tab', { name: 'Body' });
+  const headersTab = screen.getByRole('tab', { name: 'Headers' });
+  expect(bodyTab).toHaveAttribute('aria-selected', 'true');
+  expect(headersTab).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByRole('tabpanel')).toHaveTextContent(/"ok": true/);
+
+  fireEvent.click(headersTab);
+  expect(bodyTab).toHaveAttribute('aria-selected', 'false');
+  expect(headersTab).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel')).toHaveTextContent(/x-request-id/);
+  expect(screen.getByRole('tabpanel')).toHaveTextContent(/abc/);
+});
+
+it('announces a newly failed request once without stealing focus', async () => {
+  const { rerender } = render(
+    <div>
+      <button type="button">Keep focus</button>
+      <ResponsePanel error={null} response={null} />
+    </div>,
+  );
+
+  const focusButton = screen.getByRole('button', { name: 'Keep focus' });
+  focusButton.focus();
+  expect(document.activeElement).toBe(focusButton);
+
+  const assertiveRegion = screen.getByTestId('async-status-assertive');
+  expect(assertiveRegion).toHaveAttribute('role', 'alert');
+  expect(assertiveRegion).toHaveAttribute('aria-live', 'assertive');
+  expect(assertiveRegion).toBeEmptyDOMElement();
+
+  rerender(
+    <div>
+      <button type="button">Keep focus</button>
+      <ResponsePanel error="Upstream gateway timeout" response={null} />
+    </div>,
+  );
+
+  expect(assertiveRegion).toHaveTextContent('Request Failed: Upstream gateway timeout');
+  expect(document.activeElement).toBe(focusButton);
+
+  const mutations: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => mutations.push(...records));
+  observer.observe(assertiveRegion, { childList: true, characterData: true, subtree: true });
+
+  rerender(
+    <div>
+      <button type="button">Keep focus</button>
+      <ResponsePanel error="Upstream gateway timeout" response={null} />
+    </div>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(mutations).toHaveLength(0);
+  observer.disconnect();
+});
+
+it('blocks Send when required path or query parameters are missing, while allowing optional blanks', () => {
+  const onSend = jest.fn();
+  render(
+    <RequestBuilder
+      method="GET"
+      path="/accounts/{accountId}/payments"
+      parameters={[
+        { name: 'accountId', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'asset', in: 'query', required: true, description: 'Asset code' },
+        { name: 'cursor', in: 'query', required: false, description: 'Pagination cursor' },
+      ]}
+      hasBody={false}
+      useAuth={false}
+      onUseAuthChange={jest.fn()}
+      onSend={onSend}
+      loading={false}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(onSend).not.toHaveBeenCalled();
+
+  const accountInput = screen.getByLabelText(/accountId/i);
+  const assetInput = screen.getByLabelText(/asset/i);
+  const cursorInput = screen.getByLabelText(/cursor/i);
+
+  expect(accountInput).toHaveAttribute('aria-invalid', 'true');
+  expect(assetInput).toHaveAttribute('aria-invalid', 'true');
+  expect(cursorInput).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByText('accountId is required')).toBeInTheDocument();
+  expect(screen.getByText('asset is required')).toBeInTheDocument();
+
+  fireEvent.change(accountInput, { target: { value: 'GABC123' } });
+  expect(screen.queryByText('accountId is required')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(onSend).not.toHaveBeenCalled();
+  expect(screen.getByText('asset is required')).toBeInTheDocument();
+
+  fireEvent.change(assetInput, { target: { value: 'USDC' } });
+  expect(screen.queryByText('asset is required')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(onSend).toHaveBeenCalledWith({
+    pathParams: { accountId: 'GABC123' },
+    queryParams: { asset: 'USDC' },
+    body: '',
+    headers: {},
+  });
+});
+
+it('stacks the playground endpoint browser above the request panel on narrow viewports and keeps desktop sidebar classes', async () => {
+  jest.mocked(fetchPlaygroundSpec).mockResolvedValueOnce({
+    provider: 'fluxa',
+    spec: {
+      paths: {
+        '/accounts/{id}': {
+          get: {
+            summary: 'Get account details',
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          },
+        },
+      },
+    },
+  });
+  jest.mocked(proxyPlaygroundRequest).mockResolvedValueOnce({
+    status: 200,
+    latencyMs: 15,
+    body: { ok: true },
+    headers: {},
+  });
+
+  const { container } = render(<PlaygroundTool />);
+
+  const endpointButton = await screen.findByRole('button', { name: /get.*\/accounts\/\{id\}/i });
+  const sidebar = endpointButton.closest('.lg\\:w-64');
+  expect(sidebar).toBeInTheDocument();
+  expect(sidebar).toHaveClass('w-full', 'lg:w-64');
+  expect(container.querySelector('.flex-col.gap-4.lg\\:flex-row')).toBeInTheDocument();
+
+  fireEvent.click(endpointButton);
+  expect(screen.getByLabelText(/id/i)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
 });

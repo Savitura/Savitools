@@ -175,25 +175,29 @@ export function PlaygroundTool() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <ApiSelector selected={provider} onSelect={handleProviderChange} className="flex-1" />
-        <KeyManager provider={provider} />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <ApiSelector
+          selected={provider}
+          onSelect={handleProviderChange}
+          className="flex-1 min-w-0"
+        />
+        <KeyManager provider={provider} className="self-start sm:self-auto" />
       </div>
 
       {spec && (
-        <div className="flex gap-4 min-h-[500px]">
+        <div className="flex flex-col gap-4 lg:flex-row lg:min-h-[500px]">
           <EndpointBrowser
             spec={spec}
             selectedEndpoint={selectedEndpoint}
             onSelect={handleSelectEndpoint}
-            className="w-64 shrink-0 rounded-lg border border-border p-3"
+            className="w-full lg:w-64 lg:shrink-0 rounded-lg border border-border p-3"
           />
 
           <div className="flex-1 space-y-4 min-w-0">
             {selectedEndpoint ? (
               <>
                 <div className="rounded-lg border border-border p-4">
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <p className="text-xs text-muted-foreground">{selectedEndpoint.summary}</p>
                     <CopyCurlButton
                       method={selectedEndpoint.method}

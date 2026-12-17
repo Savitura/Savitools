@@ -38,7 +38,13 @@ function SdkGeneratorTool() {
             language: selectedLang.toLowerCase(),
           }),
         });
-        if (!cancelled) setGeneratedCode(data.code || '');
+        if (cancelled) return;
+        const code = typeof data?.code === 'string' ? data.code : '';
+        if (!code.trim()) {
+          setError('The SDK generator returned empty code. Please try again.');
+          return;
+        }
+        setGeneratedCode(code);
       } catch (err) {
         if (cancelled) return;
         reportClientError(err, {

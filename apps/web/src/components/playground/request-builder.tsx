@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { Send, Loader2, Trash2, Plus } from 'lucide-react';
 
@@ -54,18 +54,56 @@ export function RequestBuilder({
   const pathParams = parameters?.filter((p) => p.in === 'path') ?? [];
   const queryParams = parameters?.filter((p) => p.in === 'query') ?? [];
 
+  const fieldIdPrefix = useId();
   const [pathValues, setPathValues] = useState<Record<string, string>>({});
   const [queryValues, setQueryValues] = useState<Record<string, string>>({});
-  const [extraQueryParams, setExtraQueryParams] = useState<Array<{ name: string; value: string }>>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [extraQueryParams, setExtraQueryParams] = useState<Array<{ name: string; value: string }>>(
+    [],
+  );
   const [body, setBody] = useState('');
   const [customHeaders, setCustomHeaders] = useState<Array<{ name: string; value: string }>>([]);
+
+  useEffect(() => {
+    setFieldErrors({});
+  }, [method, path]);
 
   const resolvedPath = pathParams.reduce(
     (acc, param) => acc.replace(`{${param.name}}`, pathValues[param.name] ?? `{${param.name}}`),
     path,
   );
 
+  const clearFieldError = (fieldKey: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldKey]) return prev;
+      const next = { ...prev };
+      delete next[fieldKey];
+      return next;
+    });
+  };
+
   const handleSend = () => {
+    const nextErrors: Record<string, string> = {};
+
+    for (const param of pathParams) {
+      if (param.required && !(pathValues[param.name] ?? '').trim()) {
+        nextErrors[`path:${param.name}`] = `${param.name} is required`;
+      }
+    }
+
+    for (const param of queryParams) {
+      if (param.required && !(queryValues[param.name] ?? '').trim()) {
+        nextErrors[`query:${param.name}`] = `${param.name} is required`;
+      }
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
+
     const query: Record<string, string> = {};
     for (const param of queryParams) {
       if (queryValues[param.name]) {
@@ -104,48 +142,104 @@ export function RequestBuilder({
         >
           {method}
         </span>
-        <code className="flex-1 text-xs font-mono text-muted-foreground truncate">{resolvedPath}</code>
+        <code className="flex-1 text-xs font-mono text-muted-foreground truncate">
+          {resolvedPath}
+        </code>
       </div>
 
       {pathParams.length > 0 && (
         <div className="space-y-2">
           <p className="text-xs font-medium text-muted-foreground">Path Parameters</p>
-          {pathParams.map((param) => (
-            <div key={param.name} className="flex items-center gap-2">
-              <label className="text-[11px] font-mono text-muted-foreground w-24 shrink-0">
-                {param.name}
-                {param.required && <span className="text-red-400">*</span>}
-              </label>
-              <input
-                type="text"
-                value={pathValues[param.name] ?? ''}
-                onChange={(e) => setPathValues((prev) => ({ ...prev, [param.name]: e.target.value }))}
-                placeholder={param.schema?.type ?? 'string'}
-                className="flex-1 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
-              />
-            </div>
-          ))}
+          {pathParams.map((param) => {
+            const fieldKey = `path:${param.name}`;
+            const inputId = `${fieldIdPrefix}-path-${param.name}`;
+            const errorId = `${inputId}-error`;
+            const errorMessage = fieldErrors[fieldKey];
+            return (
+              <div key={param.name} className="space-y-1">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                  <label
+                    htmlFor={inputId}
+                    className="text-[11px] font-mono text-muted-foreground sm:w-24 sm:shrink-0"
+                  >
+                    {param.name}
+                    {param.required && <span className="text-red-400">*</span>}
+                  </label>
+                  <input
+                    id={inputId}
+                    type="text"
+                    value={pathValues[param.name] ?? ''}
+                    onChange={(e) => {
+                      const nextValue = e.target.value;
+                      setPathValues((prev) => ({ ...prev, [param.name]: nextValue }));
+                      if (nextValue.trim()) clearFieldError(fieldKey);
+                    }}
+                    placeholder={param.schema?.type ?? 'string'}
+                    aria-required={param.required || undefined}
+                    aria-invalid={errorMessage ? true : undefined}
+                    aria-describedby={errorMessage ? errorId : undefined}
+                    className={cn(
+                      'w-full min-w-0 flex-1 rounded border bg-background px-2 py-1 text-xs font-mono',
+                      errorMessage ? 'border-red-500' : 'border-input',
+                    )}
+                  />
+                </div>
+                {errorMessage && (
+                  <p id={errorId} role="alert" className="text-[11px] text-red-400 sm:pl-[6.5rem]">
+                    {errorMessage}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
       {(queryParams.length > 0 || extraQueryParams.length > 0) && (
         <div className="space-y-2">
           <p className="text-xs font-medium text-muted-foreground">Query Parameters</p>
-          {queryParams.map((param) => (
-            <div key={param.name} className="flex items-center gap-2">
-              <label className="text-[11px] font-mono text-muted-foreground w-24 shrink-0">
-                {param.name}
-                {param.required && <span className="text-red-400">*</span>}
-              </label>
-              <input
-                type="text"
-                value={queryValues[param.name] ?? ''}
-                onChange={(e) => setQueryValues((prev) => ({ ...prev, [param.name]: e.target.value }))}
-                placeholder={param.description ?? param.schema?.type ?? 'string'}
-                className="flex-1 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
-              />
-            </div>
-          ))}
+          {queryParams.map((param) => {
+            const fieldKey = `query:${param.name}`;
+            const inputId = `${fieldIdPrefix}-query-${param.name}`;
+            const errorId = `${inputId}-error`;
+            const errorMessage = fieldErrors[fieldKey];
+            return (
+              <div key={param.name} className="space-y-1">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                  <label
+                    htmlFor={inputId}
+                    className="text-[11px] font-mono text-muted-foreground sm:w-24 sm:shrink-0"
+                  >
+                    {param.name}
+                    {param.required && <span className="text-red-400">*</span>}
+                  </label>
+                  <input
+                    id={inputId}
+                    type="text"
+                    value={queryValues[param.name] ?? ''}
+                    onChange={(e) => {
+                      const nextValue = e.target.value;
+                      setQueryValues((prev) => ({ ...prev, [param.name]: nextValue }));
+                      if (nextValue.trim()) clearFieldError(fieldKey);
+                    }}
+                    placeholder={param.description ?? param.schema?.type ?? 'string'}
+                    aria-required={param.required || undefined}
+                    aria-invalid={errorMessage ? true : undefined}
+                    aria-describedby={errorMessage ? errorId : undefined}
+                    className={cn(
+                      'w-full min-w-0 flex-1 rounded border bg-background px-2 py-1 text-xs font-mono',
+                      errorMessage ? 'border-red-500' : 'border-input',
+                    )}
+                  />
+                </div>
+                {errorMessage && (
+                  <p id={errorId} role="alert" className="text-[11px] text-red-400 sm:pl-[6.5rem]">
+                    {errorMessage}
+                  </p>
+                )}
+              </div>
+            );
+          })}
           {extraQueryParams.map((param, i) => (
             <div key={i} className="flex items-center gap-2">
               <input
@@ -214,7 +308,7 @@ export function RequestBuilder({
           </button>
         </div>
         {customHeaders.map((header, i) => (
-          <div key={i} className="flex items-center gap-2">
+          <div key={i} className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={header.name}
@@ -224,7 +318,7 @@ export function RequestBuilder({
                 setCustomHeaders(updated);
               }}
               placeholder="Header-Name"
-              className="w-40 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
+              className="w-full sm:w-40 min-w-0 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
             />
             <input
               type="text"
@@ -235,7 +329,7 @@ export function RequestBuilder({
                 setCustomHeaders(updated);
               }}
               placeholder="value"
-              className="flex-1 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
+              className="min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
             />
             <button
               type="button"
@@ -248,7 +342,7 @@ export function RequestBuilder({
         ))}
       </div>
 
-      <div className="flex items-center justify-between pt-2 border-t border-border">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
         <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
           <input
             type="checkbox"
