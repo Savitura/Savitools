@@ -10,6 +10,7 @@ import {
   fetchWebhookHistory,
   fetchWebhookSigningStatus,
   fetchWebhookTemplates,
+  saveWebhookTemplate,
   sendWebhook,
 } from '@/lib/api';
 import type { WebhookHistoryEntry, WebhookTemplate } from '@/lib/api';
@@ -42,6 +43,7 @@ const signingMock = fetchWebhookSigningStatus as jest.MockedFunction<
   typeof fetchWebhookSigningStatus
 >;
 const sendMock = sendWebhook as jest.MockedFunction<typeof sendWebhook>;
+const saveTemplateMock = saveWebhookTemplate as jest.MockedFunction<typeof saveWebhookTemplate>;
 
 const TEMPLATES: WebhookTemplate[] = [
   {
@@ -180,5 +182,57 @@ describe('WebhookTester', () => {
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  describe('saving a template', () => {
+    async function openSaveModal() {
+      await userEvent.click(screen.getByRole('button', { name: /Save as Template/i }));
+      const name = screen.getByPlaceholderText('e.g. custom.stellar.payment');
+      const description = screen.getByPlaceholderText('Describe what this webhook represents');
+      await userEvent.type(name, 'custom.refund');
+      await userEvent.type(description, 'Refund issued');
+      return { name, description };
+    }
+
+    it('announces a rejected save inline, keeps every field, and never opens a browser alert', async () => {
+      const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {});
+      saveTemplateMock.mockRejectedValue(new Error('Template storage is unavailable'));
+      await renderTester();
+      const { name, description } = await openSaveModal();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save Template' }));
+
+      const announcement = await screen.findByRole('alert');
+      expect(announcement).toHaveTextContent('Template storage is unavailable');
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(name).toHaveValue('custom.refund');
+      expect(description).toHaveValue('Refund issued');
+      expect(
+        (screen.getByLabelText('Webhook payload editor') as HTMLTextAreaElement).value,
+      ).toContain('payment.created');
+      // Recoverable: the button is usable again for a retry.
+      expect(screen.getByRole('button', { name: 'Save Template' })).toBeEnabled();
+      alertSpy.mockRestore();
+    });
+
+    it('makes one call for repeated presses while the save is in flight', async () => {
+      let finish!: () => void;
+      saveTemplateMock.mockImplementation(
+        () => new Promise<void>((resolve) => { finish = resolve; }) as never,
+      );
+      await renderTester();
+      await openSaveModal();
+
+      const save = screen.getByRole('button', { name: 'Save Template' });
+      await userEvent.click(save);
+      const saving = await screen.findByRole('button', { name: 'Saving…' });
+      expect(saving).toBeDisabled();
+      await userEvent.click(saving);
+      await userEvent.click(saving);
+
+      expect(saveTemplateMock).toHaveBeenCalledTimes(1);
+      finish();
+      await screen.findByText('Template successfully saved!');
+    });
   });
 });
