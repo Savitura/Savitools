@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { CheckCircle, XCircle, AlertCircle, Shield, Clock, Globe, Key } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { autofillSignForm, autofillValidateForm } from '@/lib/sep10-autofill';
 
 interface ValidationCheck {
   name: string;
@@ -123,8 +124,15 @@ export default function Sep10DebuggerPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const handleFetchChallenge = async () => {
-    setLoading({ ...loading, fetch: true });
-    setErrors({ ...errors, fetch: '' });
+    setLoading((prev) => ({ ...prev, fetch: true }));
+    setErrors((prev) => ({ ...prev, fetch: '' }));
+
+    // Snapshot what was sent; the user may keep editing while we wait.
+    const fetchInputs = {
+      account: fetchForm.account,
+      network: fetchForm.network,
+      homeDomain: fetchForm.homeDomain,
+    };
 
     try {
       const result = await apiFetch<any>('/sep10/fetch-challenge', {
@@ -133,26 +141,13 @@ export default function Sep10DebuggerPage() {
       });
       setFetchResult(result);
 
-      // Auto-populate validate form
-      setValidateForm({
-        ...validateForm,
-        challengeXdr: result.challenge.xdr,
-        serverAccountId: result.challenge.sourceAccount,
-        clientAccountId: fetchForm.account,
-        network: fetchForm.network,
-        homeDomain: fetchForm.homeDomain,
-      });
-
-      // Auto-populate sign form
-      setSignForm({
-        ...signForm,
-        challengeXdr: result.challenge.xdr,
-      });
-      
+      // Auto-populate only challenge-owned fields, on top of the latest state.
+      setValidateForm((prev) => autofillValidateForm(prev, result, fetchInputs));
+      setSignForm((prev) => autofillSignForm(prev, result));
     } catch (error: any) {
-      setErrors({ ...errors, fetch: error.message });
+      setErrors((prev) => ({ ...prev, fetch: error.message }));
     } finally {
-      setLoading({ ...loading, fetch: false });
+      setLoading((prev) => ({ ...prev, fetch: false }));
     }
   };
 
