@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToolEmptyState } from '@/components/tools/tool-empty-state';
 import { ApiSelector } from './api-selector';
 import { CopyCurlButton } from './copy-curl-button';
@@ -44,7 +44,7 @@ interface HistoryEntry {
 }
 
 export function PlaygroundTool() {
-  const [provider, setProvider] = useState<PlaygroundProvider>('fluxa');
+  const [selectedProvider, setSelectedProvider] = useState<PlaygroundProvider>('fluxa');
   const [spec, setSpec] = useState<Record<string, unknown> | null>(null);
   const [specLoading, setSpecLoading] = useState(false);
   const [specError, setSpecError] = useState<string | null>(null);
@@ -55,11 +55,34 @@ export function PlaygroundTool() {
   const [response, setResponse] = useState<PlaygroundProxyResult | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [selectedProvider, setSelectedProvider] = useState<PlaygroundProvider>('fluxa');
-  const [abortController, setAbortController] = useState<AbortController | null>(null);
+
+  // Monotonic counters guard against out-of-order async responses (Issues 741, 742).
+  const specRequestIdRef = useRef(0);
+  const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  // A history selection for another provider is applied once that provider's
+  // spec finishes loading (Issue 743).
+  const pendingSelectionRef = useRef<{ provider: PlaygroundProvider; endpoint: Endpoint } | null>(
+    null,
+  );
+
+  const cancelInFlightRequest = useCallback(() => {
+    requestIdRef.current += 1;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setRequestLoading(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      specRequestIdRef.current += 1;
+      requestIdRef.current += 1;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   const loadSpec = useCallback(async (p: PlaygroundProvider) => {
-    setSelectedProvider(p);
+    const requestId = ++specRequestIdRef.current;
     setSpecLoading(true);
     setSpecError(null);
     setSpec(null);
@@ -69,11 +92,21 @@ export function PlaygroundTool() {
 
     try {
       const result = await fetchPlaygroundSpec(p);
+      if (requestId !== specRequestIdRef.current) return;
       setSpec(result.spec);
+
+      const pending = pendingSelectionRef.current;
+      if (pending && pending.provider === p) {
+        pendingSelectionRef.current = null;
+        setSelectedEndpoint(pending.endpoint);
+      }
     } catch (err) {
+      if (requestId !== specRequestIdRef.current) return;
       setSpecError(err instanceof Error ? err.message : 'Failed to load API spec');
     } finally {
-      setSpecLoading(false);
+      if (requestId === specRequestIdRef.current) {
+        setSpecLoading(false);
+      }
     }
   }, []);
 
@@ -82,11 +115,11 @@ export function PlaygroundTool() {
   }, [selectedProvider, loadSpec]);
 
   const handleSelectEndpoint = (endpoint: Endpoint) => {
+    cancelInFlightRequest();
+    pendingSelectionRef.current = null;
     setSelectedEndpoint(endpoint);
     setResponse(null);
     setRequestError(null);
-    // Reset request builder state when switching endpoints (Issue 740)
-    // The RequestBuilder key will force a re mount with new endpoint
   };
 
   const handleSend = async (config: {
@@ -97,93 +130,114 @@ export function PlaygroundTool() {
   }) => {
     if (!selectedEndpoint) return;
 
-    // Cancel any in-flight request from a previous endpoint switch
-    if (abortController) {
-      abortController.abort();
-      setAbortController(null);
-    }
+    // Cancel any request that was started from another endpoint/provider
+    // before sending this one (Issue 742).
+    cancelInFlightRequest();
+
+    const endpoint = selectedEndpoint;
+    const provider = selectedProvider;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const requestId = ++requestIdRef.current;
 
     setRequestLoading(true);
     setResponse(null);
     setRequestError(null);
 
-    // Create new abort controller for this request
-    const controller = new AbortController();
-    setAbortController(controller);
-
-    let resolvedPath = selectedEndpoint.path;
+    let resolvedPath = endpoint.path;
     for (const [key, value] of Object.entries(config.pathParams)) {
       resolvedPath = resolvedPath.replace(`{${key}}`, value);
     }
 
     let parsedBody: unknown;
-    if (config.body && selectedEndpoint.method !== 'GET' && selectedEndpoint.method !== 'HEAD') {
+    if (config.body && endpoint.method !== 'GET' && endpoint.method !== 'HEAD') {
       try {
         parsedBody = JSON.parse(config.body);
       } catch {
-        setRequestError('Invalid JSON in request body');
-        setRequestLoading(false);
-        setAbortController(null);
+        if (requestId === requestIdRef.current) {
+          abortControllerRef.current = null;
+          setRequestError('Invalid JSON in request body');
+          setRequestLoading(false);
+        }
         return;
       }
     }
 
     try {
-      const result = await proxyPlaygroundRequest({
-        provider: selectedProvider,
-        method: selectedEndpoint.method,
-        path: resolvedPath,
-        query: Object.keys(config.queryParams).length > 0 ? config.queryParams : undefined,
-        body: parsedBody,
-        headers: Object.keys(config.headers).length > 0 ? config.headers : undefined,
-      }, controller.signal);
+      const result = await proxyPlaygroundRequest(
+        {
+          provider,
+          method: endpoint.method,
+          path: resolvedPath,
+          query: Object.keys(config.queryParams).length > 0 ? config.queryParams : undefined,
+          body: parsedBody,
+          headers: Object.keys(config.headers).length > 0 ? config.headers : undefined,
+        },
+        controller.signal,
+      );
 
-      setResponse(result);
-
+      // Completed requests still belong in history even if the user has since
+      // switched endpoints; only the visible response is scoped to the active
+      // request (Issue 742).
       setHistory((prev) => {
         const entry: HistoryEntry = {
-          method: selectedEndpoint.method,
+          method: endpoint.method,
           path: resolvedPath,
           status: result.status,
           latencyMs: result.latencyMs,
           timestamp: Date.now(),
-          provider: selectedProvider,
-          endpoint: selectedEndpoint,
+          provider,
+          endpoint,
         };
         return [entry, ...prev].slice(0, 10);
       });
+
+      if (requestId !== requestIdRef.current) return;
+      setResponse(result);
     } catch (err) {
-      // Ignore abort errors (from endpoint switch)
-      if (err instanceof Error && err.name === 'AbortError') {
-        setAbortController(null);
-        setRequestLoading(false);
-        return;
-      }
+      // Aborted requests (endpoint/provider switch or superseded send) must
+      // not surface an error on whatever is selected now.
+      if (controller.signal.aborted) return;
+
       const message = err instanceof Error ? err.message : 'Request failed';
-      setRequestError(message);
 
       setHistory((prev) => {
         const entry: HistoryEntry = {
-          method: selectedEndpoint.method,
+          method: endpoint.method,
           path: resolvedPath,
           status: null,
           latencyMs: 0,
           timestamp: Date.now(),
-          provider: selectedProvider,
-          endpoint: selectedEndpoint,
+          provider,
+          endpoint,
         };
         return [entry, ...prev].slice(0, 10);
       });
+
+      if (requestId !== requestIdRef.current) return;
+      setRequestError(message);
     } finally {
-      // Only clear abort controller if it's still the same one
-      if (abortController === controller) {
-        setAbortController(null);
+      if (requestId === requestIdRef.current) {
+        abortControllerRef.current = null;
+        setRequestLoading(false);
       }
-      setRequestLoading(false);
     }
   };
 
   const handleProviderChange = (p: PlaygroundProvider) => {
+    if (p === selectedProvider) return;
+    pendingSelectionRef.current = null;
+    cancelInFlightRequest();
+    // Invalidate any in-flight spec request and clear the previous provider's
+    // spec before the effect loads the new one so its endpoint list is never
+    // rendered under the new provider (Issue 741).
+    specRequestIdRef.current += 1;
+    setSpec(null);
+    setSpecLoading(true);
+    setSpecError(null);
+    setSelectedEndpoint(null);
+    setResponse(null);
+    setRequestError(null);
     setSelectedProvider(p);
   };
 
@@ -236,6 +290,7 @@ export function PlaygroundTool() {
                     />
                   </div>
                   <RequestBuilder
+                    key={`${selectedProvider}:${selectedEndpoint.method}:${selectedEndpoint.path}`}
                     method={selectedEndpoint.method}
                     path={selectedEndpoint.path}
                     parameters={selectedEndpoint.parameters}
@@ -244,7 +299,6 @@ export function PlaygroundTool() {
                     onUseAuthChange={setUseAuth}
                     onSend={(config) => void handleSend(config)}
                     loading={requestLoading}
-                    key={selectedEndpoint?.path + selectedEndpoint?.method}
                   />
                 </div>
 
@@ -266,10 +320,26 @@ export function PlaygroundTool() {
           <RequestHistory
             history={history}
             onSelect={(entry) => {
-              setSelectedEndpoint(entry.endpoint);
-              setSelectedProvider(entry.provider);
+              cancelInFlightRequest();
               setResponse(null);
               setRequestError(null);
+
+              if (entry.provider === selectedProvider) {
+                pendingSelectionRef.current = null;
+                setSelectedEndpoint(entry.endpoint);
+                return;
+              }
+
+              // Selecting a request from the other provider restores its
+              // provider and operation once that spec loads; it never sends
+              // the request or restores draft/secret values (Issue 743).
+              pendingSelectionRef.current = { provider: entry.provider, endpoint: entry.endpoint };
+              specRequestIdRef.current += 1;
+              setSpec(null);
+              setSpecLoading(true);
+              setSpecError(null);
+              setSelectedEndpoint(null);
+              setSelectedProvider(entry.provider);
             }}
           />
         </div>
