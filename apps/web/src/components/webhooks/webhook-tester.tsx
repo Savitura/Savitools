@@ -18,6 +18,7 @@ import {
   Save,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { runSingleFlight, type InFlightGuard } from '@/lib/single-flight';
 import {
   apiErrorMessage,
   fetchWebhookTemplates,
@@ -160,6 +161,9 @@ export function WebhookTester() {
   const [templateNameInput, setTemplateNameInput] = useState('');
   const [templateDescInput, setTemplateDescInput] = useState('');
   const [templateSavedMsg, setTemplateSavedMsg] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [saveTemplateError, setSaveTemplateError] = useState<string | null>(null);
+  const savingTemplateGuard = useRef<InFlightGuard>({ current: false });
 
   const [eventDropdownOpen, setEventDropdownOpen] = useState(false);
   const [activeTemplateIndex, setActiveTemplateIndex] = useState(0);
@@ -478,27 +482,33 @@ export function WebhookTester() {
 
   const handleSaveTemplate = async () => {
     if (!templateNameInput.trim()) return;
-    try {
-      const parsed = payloadValid ? JSON.parse(payloadEditor) : {};
-      const newTpl: WebhookTemplate = {
-        provider: 'crowdpay',
-        eventType: templateNameInput.trim(),
-        description: templateDescInput.trim() || 'Custom saved template',
-        schema: { payload: 'Custom schema' },
-        samplePayload: parsed,
-      };
-      await saveWebhookTemplate(newTpl);
-      await loadTemplates();
-      setTemplateSavedMsg(true);
-      setTimeout(() => {
-        setTemplateSavedMsg(false);
-        setSaveTemplateModal(false);
-        setTemplateNameInput('');
-        setTemplateDescInput('');
-      }, 1500);
-    } catch (err) {
-      alert(apiErrorMessage(err, 'Failed to save template'));
-    }
+    await runSingleFlight(savingTemplateGuard.current, async () => {
+      setSavingTemplate(true);
+      setSaveTemplateError(null);
+      try {
+        const parsed = payloadValid ? JSON.parse(payloadEditor) : {};
+        const newTpl: WebhookTemplate = {
+          provider: 'crowdpay',
+          eventType: templateNameInput.trim(),
+          description: templateDescInput.trim() || 'Custom saved template',
+          schema: { payload: 'Custom schema' },
+          samplePayload: parsed,
+        };
+        await saveWebhookTemplate(newTpl);
+        await loadTemplates();
+        setTemplateSavedMsg(true);
+        setTimeout(() => {
+          setTemplateSavedMsg(false);
+          setSaveTemplateModal(false);
+          setTemplateNameInput('');
+          setTemplateDescInput('');
+        }, 1500);
+      } catch (err) {
+        setSaveTemplateError(apiErrorMessage(err, 'Failed to save template'));
+      } finally {
+        setSavingTemplate(false);
+      }
+    });
   };
 
   const handleReplay = async (historyId: string) => {
@@ -1140,10 +1150,21 @@ export function WebhookTester() {
                     className="w-full rounded border border-input bg-background px-3 py-2 text-xs"
                   />
                 </div>
+                {saveTemplateError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded bg-red-500/15 border border-red-500/30 text-red-400 text-xs"
+                  >
+                    {saveTemplateError} You can edit the fields and try again.
+                  </div>
+                )}
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setSaveTemplateModal(false)}
+                    onClick={() => {
+                      setSaveTemplateError(null);
+                      setSaveTemplateModal(false);
+                    }}
                     className="rounded border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
                   >
                     Cancel
@@ -1151,10 +1172,11 @@ export function WebhookTester() {
                   <button
                     type="button"
                     onClick={handleSaveTemplate}
-                    disabled={!templateNameInput.trim()}
+                    disabled={!templateNameInput.trim() || savingTemplate}
+                    aria-busy={savingTemplate}
                     className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
-                    Save Template
+                    {savingTemplate ? 'Saving…' : 'Save Template'}
                   </button>
                 </div>
               </div>
