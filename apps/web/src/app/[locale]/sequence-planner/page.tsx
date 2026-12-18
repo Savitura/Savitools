@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -58,11 +58,14 @@ export default function SequencePlannerPage() {
   const [proposedSequence, setProposedSequence] = useState('');
   const [validationResult, setValidationResult] = useState<any>(null);
 
+  const nextRowIdRef = useRef(2);
+
   const addTransaction = () => {
-    setTransactions([
-      ...transactions,
+    const id = `tx-${nextRowIdRef.current++}`;
+    setTransactions((current) => [
+      ...current,
       {
-        id: `tx-${transactions.length + 1}`,
+        id,
         sourceAccount: '',
         description: ''
       }
@@ -105,12 +108,19 @@ export default function SequencePlannerPage() {
     setError(null);
     setValidationResult(null);
 
+    const trimmedSequence = proposedSequence.trim();
+    if (!/^\d+$/.test(trimmedSequence)) {
+      setError('Proposed sequence must be a non-negative integer.');
+      setLoading(false);
+      return;
+    }
+
     try {
       const result = await apiFetch<any>('/sequence-planner/validate-sequence', {
         method: 'POST',
         body: JSON.stringify({
           account: singleAccount,
-          proposedSequence: parseInt(proposedSequence),
+          proposedSequence: trimmedSequence,
           network
         })
       });

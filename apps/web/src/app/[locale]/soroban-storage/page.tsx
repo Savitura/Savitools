@@ -201,11 +201,11 @@ export default function SorobanStoragePage() {
       });
       setTypedKeyResult(result);
 
-      // Auto-populate query form with the generated key
-      setQueryForm({
-        ...queryForm,
+      // Auto-populate query form with the generated key without overwriting concurrent edits
+      setQueryForm((prev) => ({
+        ...prev,
         storageKey: result.xdr,
-      });
+      }));
     } catch (error: any) {
       setErrors({ ...errors, typedKey: error.message || String(error) });
     } finally {

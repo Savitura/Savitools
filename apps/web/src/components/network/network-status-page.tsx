@@ -89,6 +89,7 @@ export default function NetworkStatusPageContent() {
   const [profileLoading, setProfileLoading] = useState(false);
   const verificationRef = useRef<{ controller: AbortController; requestId: number } | null>(null);
   const verificationSequence = useRef(0);
+  const hasManualNetworkSelection = useRef(false);
 
   function cancelVerification() {
     verificationRef.current?.controller.abort();
@@ -140,7 +141,7 @@ export default function NetworkStatusPageContent() {
       const data = await listNetworkProfiles();
       setProfiles(data);
       const defaultProfile = data.find((p) => p.isDefault);
-      if (defaultProfile) {
+      if (defaultProfile && !hasManualNetworkSelection.current) {
         setActiveProfileId(defaultProfile.id);
         // Status/history endpoints only accept built-in networks; resolve the
         // default profile to its matching built-in network instead of feeding
@@ -158,6 +159,7 @@ export default function NetworkStatusPageContent() {
   }
 
   async function handleNetworkChange(e: ChangeEvent<HTMLSelectElement>) {
+    hasManualNetworkSelection.current = true;
     const value = e.target.value;
     cancelVerification();
     setPassphraseWarning('');
