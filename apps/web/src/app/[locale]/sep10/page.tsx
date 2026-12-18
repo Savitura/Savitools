@@ -121,6 +121,9 @@ export default function Sep10DebuggerPage() {
     token: false,
   });
 
+  // Each stage's request settles on its own schedule, so loading and errors are
+  // always updated from the latest state (functional updates), never from the
+  // render-time snapshot: one stage finishing must not reset another's flags.
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const handleFetchChallenge = async () => {
@@ -152,8 +155,8 @@ export default function Sep10DebuggerPage() {
   };
 
   const handleValidateChallenge = async () => {
-    setLoading({ ...loading, validate: true });
-    setErrors({ ...errors, validate: '' });
+    setLoading((prev) => ({ ...prev, validate: true }));
+    setErrors((prev) => ({ ...prev, validate: '' }));
 
     try {
       const result = await apiFetch<any>('/sep10/validate-challenge', {
@@ -162,15 +165,15 @@ export default function Sep10DebuggerPage() {
       });
       setValidateResult(result);
     } catch (error: any) {
-      setErrors({ ...errors, validate: error.message });
+      setErrors((prev) => ({ ...prev, validate: error.message }));
     } finally {
-      setLoading({ ...loading, validate: false });
+      setLoading((prev) => ({ ...prev, validate: false }));
     }
   };
 
   const handleSignChallenge = async () => {
-    setLoading({ ...loading, sign: true });
-    setErrors({ ...errors, sign: '' });
+    setLoading((prev) => ({ ...prev, sign: true }));
+    setErrors((prev) => ({ ...prev, sign: '' }));
 
     try {
       const result = await apiFetch<any>('/sep10/sign-challenge', {
@@ -186,15 +189,15 @@ export default function Sep10DebuggerPage() {
         domain: fetchForm.domain,
       });
     } catch (error: any) {
-      setErrors({ ...errors, sign: error.message });
+      setErrors((prev) => ({ ...prev, sign: error.message }));
     } finally {
-      setLoading({ ...loading, sign: false });
+      setLoading((prev) => ({ ...prev, sign: false }));
     }
   };
 
   const handleTokenExchange = async () => {
-    setLoading({ ...loading, token: true });
-    setErrors({ ...errors, token: '' });
+    setLoading((prev) => ({ ...prev, token: true }));
+    setErrors((prev) => ({ ...prev, token: '' }));
 
     try {
       const result = await apiFetch<any>('/sep10/exchange-token', {
@@ -203,9 +206,9 @@ export default function Sep10DebuggerPage() {
       });
       setTokenResult(result);
     } catch (error: any) {
-      setErrors({ ...errors, token: error.message });
+      setErrors((prev) => ({ ...prev, token: error.message }));
     } finally {
-      setLoading({ ...loading, token: false });
+      setLoading((prev) => ({ ...prev, token: false }));
     }
   };
 
