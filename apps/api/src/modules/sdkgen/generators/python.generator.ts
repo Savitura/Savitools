@@ -16,10 +16,32 @@ import {
   schemaToPython,
 } from './types';
 
+/**
+ * Python source for a JSON value. JSON's `true`, `false` and `null` are not
+ * Python names, so they become `True`, `False` and `None`, recursively inside
+ * lists and dicts. A string keeps its JSON escaping: every escape JSON.stringify
+ * emits (\", \\, \n, \uXXXX, ...) means the same inside a double-quoted
+ * Python string, so no further escaping is applied.
+ */
 function pyLiteral(value: unknown): string {
-  return JSON.stringify(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  if (value === null || value === undefined) return 'None';
+  if (typeof value === 'boolean') return value ? 'True' : 'False';
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? JSON.stringify(value) : 'None';
+  }
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(pyLiteral).join(', ')}]`;
+  if (typeof value === 'object') {
+    // Like JSON, keys whose value is undefined are left out.
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .map(([key, item]) => `${pyLiteral(key)}: ${pyLiteral(item)}`);
+    return `{${entries.join(', ')}}`;
+  }
+  return pyLiteral(String(value));
 }
 
+// prettier-ignore
 const PY_KEYWORDS = new Set([
   'False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break',
   'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for',
@@ -42,11 +64,7 @@ interface TypedDictField {
  * syntax is used when all keys are valid identifiers; otherwise the functional
  * syntax, which accepts arbitrary string keys such as "user-id".
  */
-function emitTypedDict(
-  name: string,
-  fields: TypedDictField[],
-  total: boolean,
-): string {
+function emitTypedDict(name: string, fields: TypedDictField[], total: boolean): string {
   const totalArg = total ? '' : ', total=False';
   if (fields.every((field) => isPyIdentifier(field.key))) {
     const body = fields.length
@@ -54,9 +72,7 @@ function emitTypedDict(
       : '    pass';
     return `class ${name}(TypedDict${totalArg}):\n${body}\n\n`;
   }
-  const entries = fields
-    .map((field) => `${pyLiteral(field.key)}: ${field.type}`)
-    .join(', ');
+  const entries = fields.map((field) => `${pyLiteral(field.key)}: ${field.type}`).join(', ');
   return `${name} = TypedDict(${JSON.stringify(name)}, {${entries}}${totalArg})\n\n`;
 }
 
@@ -74,9 +90,8 @@ export class PythonGenerator implements CodeGenerator {
           parameterExample(parameter),
         ]),
       );
-      const resolvedPath = path.replace(
-        /\{([^}]+)\}/g,
-        (_, name: string) => String(values.get(name) ?? `{${name}}`),
+      const resolvedPath = path.replace(/\{([^}]+)\}/g, (_, name: string) =>
+        String(values.get(name) ?? `{${name}}`),
       );
       const url = `${baseUrl}${resolvedPath}`;
 
@@ -89,9 +104,7 @@ export class PythonGenerator implements CodeGenerator {
             )
             .join(', ')}}`
         : '';
-      const bodyText = METHODS_WITH_BODY.has(method)
-        ? `, json=${this.body(operation, spec)}`
-        : '';
+      const bodyText = METHODS_WITH_BODY.has(method) ? `, json=${this.body(operation, spec)}` : '';
 
       const response = responseSchema(operation, spec);
       const typeName = responseTypeName(method, path);
@@ -112,11 +125,7 @@ export class PythonGenerator implements CodeGenerator {
     return code.trim();
   }
 
-  private typedDict(
-    name: string,
-    schema: JsonSchema,
-    spec: OpenApiSpec,
-  ): string {
+  private typedDict(name: string, schema: JsonSchema, spec: OpenApiSpec): string {
     const requiredKeys = new Set(schema.required ?? []);
     const required: TypedDictField[] = [];
     const optional: TypedDictField[] = [];
@@ -139,10 +148,7 @@ export class PythonGenerator implements CodeGenerator {
 
   private body(operation: OpenApiOperation, spec: OpenApiSpec): string {
     return `{${Object.entries(requestProperties(operation, spec))
-      .map(
-        ([key, schema]) =>
-          `${pyLiteral(key)}: ${pyLiteral(schemaExample(schema))}`,
-      )
+      .map(([key, schema]) => `${pyLiteral(key)}: ${pyLiteral(schemaExample(schema))}`)
       .join(', ')}}`;
   }
 }

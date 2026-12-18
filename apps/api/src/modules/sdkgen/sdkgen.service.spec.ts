@@ -120,7 +120,7 @@ describe('SDK generators', () => {
       name: 'Python',
       generator: new PythonGenerator(),
       credential: 'API_KEY',
-      escaped: "a\\'b",
+      escaped: String.raw`"note": "a'b\\c"`,
       methods: [
         'requests.get',
         'requests.post',
@@ -129,7 +129,8 @@ describe('SDK generators', () => {
         'requests.delete',
       ],
       query: 'params={"include": "details"}',
-      responseType: 'class GetItemsIdResponse(_GetItemsIdResponseRequired, _GetItemsIdResponseOptional)',
+      responseType:
+        'class GetItemsIdResponse(_GetItemsIdResponseRequired, _GetItemsIdResponseOptional)',
       responseField: 'id: str',
       arrayResponse: 'PutItemsIdResponse = List[str]',
     },
