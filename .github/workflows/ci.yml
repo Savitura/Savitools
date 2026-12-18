@@ -64,9 +64,18 @@ jobs:
       - name: Next.js route smoke tests (HTTP 200 SSR rendering for localized & non-localized tool routes)
         run: npm run smoke:routes
 
-      - run: npm run sbom
-        env:
-          CYCLONEDX_COMPONENTS: 'projects,@savitools/api,@savitools/web'
+      # CycloneDX JSON for the root, apps/api and apps/web, built from
+      # package-lock.json (#778). The upload fails the job if the report is
+      # missing, so a broken SBOM step can no longer pass silently.
+      - name: Generate CycloneDX SBOM
+        run: npm run sbom
+
+      - name: Upload CycloneDX SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: dist/sbom/cyclonedx.json
+          if-no-files-found: error
 
   test:
     name: Test
