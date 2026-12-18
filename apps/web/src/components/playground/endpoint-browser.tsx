@@ -66,10 +66,16 @@ const METHOD_COLORS: Record<string, string> = {
   PATCH: 'bg-purple-500/15 text-purple-400',
 };
 
-export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }: EndpointBrowserProps) {
+export function EndpointBrowser({
+  spec,
+  selectedEndpoint,
+  onSelect,
+  className,
+}: EndpointBrowserProps) {
   const idPrefix = useId();
   const [search, setSearch] = useState('');
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set());
+  const [collapsedLoneTag, setCollapsedLoneTag] = useState<string | null>(null);
   const grouped = parseSpec(spec);
 
   const allTags = Object.keys(grouped).sort();
@@ -83,7 +89,19 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
     );
   });
 
+  const isSingleTag = filteredTags.length === 1;
+
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    setCollapsedLoneTag(null);
+  };
+
   const toggleTag = (tag: string) => {
+    if (isSingleTag) {
+      setCollapsedLoneTag((prev) => (prev === tag ? null : tag));
+      return;
+    }
+
     setExpandedTags((prev) => {
       const next = new Set(prev);
       if (next.has(tag)) next.delete(tag);
@@ -107,7 +125,7 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
           type="text"
           placeholder="Filter endpoints…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => handleSearchChange(e.target.value)}
           className="w-full rounded-md border border-input bg-background pl-8 pr-3 py-1.5 text-xs"
         />
       </div>
@@ -118,7 +136,7 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
         )}
 
         {filteredTags.map((tag) => {
-          const isExpanded = expandedTags.has(tag) || filteredTags.length === 1;
+          const isExpanded = isSingleTag ? collapsedLoneTag !== tag : expandedTags.has(tag);
           const endpoints = grouped[tag].filter(
             (ep) =>
               !search ||
