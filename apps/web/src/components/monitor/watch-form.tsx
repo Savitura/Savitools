@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Federation, StrKey } from '@stellar/stellar-sdk';
 import { Plus, Trash2, X } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '@/lib/api';
@@ -33,6 +33,72 @@ export function WatchForm({
   const [rules, setRules] = useState<DraftRule[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const getFocusableElements = useCallback((): HTMLElement[] => {
+    const root = dialogRef.current;
+    if (!root) return [];
+    const nodes = root.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])',
+    );
+    return Array.from(nodes).filter(
+      (element) =>
+        !element.hasAttribute('hidden') &&
+        !element.hasAttribute('disabled') &&
+        element.getAttribute('aria-hidden') !== 'true',
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = getFocusableElements();
+    const initialFocus =
+      focusable.find((element) => element.matches('input, select, textarea')) ??
+      focusable[0] ??
+      dialogRef.current;
+    initialFocus?.focus();
+    return () => {
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [open, getFocusableElements]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = getFocusableElements();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !dialogRef.current?.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialogRef.current?.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
+  }, [open, onClose, getFocusableElements]);
 
   if (!open) return null;
 
@@ -99,14 +165,22 @@ export function WatchForm({
   return (
     <div className="fixed inset-0 z-[60] bg-black/50" onMouseDown={onClose}>
       <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="watch-form-title"
+        aria-describedby="watch-form-description"
+        tabIndex={-1}
         onSubmit={submit}
         onMouseDown={(event) => event.stopPropagation()}
         className="ml-auto h-full w-full max-w-lg overflow-y-auto border-l border-border bg-card p-6 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">Add watch</h2>
-            <p className="text-sm text-muted-foreground">Stream account or contract activity.</p>
+            <h2 id="watch-form-title" className="text-lg font-semibold">Add watch</h2>
+            <p id="watch-form-description" className="text-sm text-muted-foreground">
+              Stream account or contract activity.
+            </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close">
             <X className="h-5 w-5" />

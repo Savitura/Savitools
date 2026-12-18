@@ -21,6 +21,35 @@ describe('Contracts and Contract Events Tools (Issue #603)', () => {
   });
 
   describe('ContractsTool', () => {
+    it('resets ABI catalog state when selected contract changes', async () => {
+      (api.getContractAbi as jest.Mock).mockImplementation(async (id: string) => {
+        if (id === 'CONTRACT_A') {
+          return {
+            contractId: 'CONTRACT_A',
+            network: 'testnet',
+            methods: [{ name: 'methodA', arguments: [], returnType: 'void' }],
+            events: [],
+            attachedAt: new Date().toISOString(),
+          };
+        }
+        throw new Error('No ABI attached yet.');
+      });
+
+      const { rerender } = render(<AbiCatalogPanel contractId="CONTRACT_A" />);
+
+      const loadBtn = screen.getByRole('button', { name: /^Load$/i });
+      fireEvent.click(loadBtn);
+
+      await waitFor(() => {
+        expect(screen.getByText(/methodA\(\)/i)).toBeInTheDocument();
+      });
+
+      // Switch to contract B which has no ABI loaded, should clear catalog state
+      rerender(<AbiCatalogPanel contractId="CONTRACT_B" />);
+
+      expect(screen.queryByText(/methodA\(\)/i)).not.toBeInTheDocument();
+    });
+
     it('renders deployment and ABI diffing sections', () => {
       render(<ContractsTool />);
 

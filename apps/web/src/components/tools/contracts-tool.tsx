@@ -52,17 +52,37 @@ function AbiCatalogPanel({ contractId }: { contractId: string }) {
   const [argValues, setArgValues] = useState<Record<string, string>>({});
   const [encoded, setEncoded] = useState('');
   const [loading, setLoading] = useState(false);
+  const activeContractRef = useRef(contractId);
+
+  if (activeContractRef.current !== contractId) {
+    activeContractRef.current = contractId;
+    if (catalog !== null || abiJson !== '' || abiError !== '' || selectedMethod !== '' || encoded !== '' || Object.keys(argValues).length > 0) {
+      setCatalog(null);
+      setSelectedMethod('');
+      setArgValues({});
+      setEncoded('');
+      setAbiJson('');
+      setAbiError('');
+    }
+  }
 
   const loadCatalog = async () => {
+    const targetContract = contractId;
     setLoading(true);
     setAbiError('');
     try {
-      const entry = await getContractAbi(contractId);
+      const entry = await getContractAbi(targetContract);
+      if (activeContractRef.current === targetContract) {
       setCatalog(entry);
+      }
     } catch (err: unknown) {
+      if (activeContractRef.current === targetContract) {
       setAbiError(err instanceof Error ? err.message : 'No ABI attached yet.');
+      }
     } finally {
+      if (activeContractRef.current === targetContract) {
       setLoading(false);
+      }
     }
   };
 
