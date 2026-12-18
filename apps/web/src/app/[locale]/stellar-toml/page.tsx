@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -42,7 +42,16 @@ export default function StellarTomlPage() {
   const [indentStyle, setIndentStyle] = useState<'spaces' | 'tabs'>('spaces');
   const [indentSize, setIndentSize] = useState<number>(2);
 
+  const validateSeqRef = useRef(0);
+
+  // Invalidate any previous or in-flight validation result whenever inputs change.
+  useEffect(() => {
+    validateSeqRef.current += 1;
+    setValidationResult(null);
+  }, [content, validationLevel, network]);
+
   const handleValidate = async () => {
+    const requestId = ++validateSeqRef.current;
     setLoading(true);
     setError(null);
     setValidationResult(null);
@@ -56,11 +65,17 @@ export default function StellarTomlPage() {
           network
         })
       });
-      setValidationResult(result);
+      if (validateSeqRef.current === requestId) {
+        setValidationResult(result);
+      }
     } catch (err: any) {
-      setError(err instanceof Error ? err.message : 'Validation failed');
+      if (validateSeqRef.current === requestId) {
+        setError(err instanceof Error ? err.message : 'Validation failed');
+      }
     } finally {
-      setLoading(false);
+      if (validateSeqRef.current === requestId) {
+        setLoading(false);
+      }
     }
   };
 

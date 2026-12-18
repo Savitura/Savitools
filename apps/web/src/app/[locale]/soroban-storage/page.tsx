@@ -134,7 +134,8 @@ export default function SorobanStoragePage() {
   }, []);
 
   const loadDurabilityInfo = async () => {
-    setLoading({ ...loading, durability: true });
+    setLoading((prev) => ({ ...prev, durability: true }));
+    setErrors((prev) => ({ ...prev, durability: '' }));
     try {
       const info = await apiFetch<any>('/soroban-storage/durability-info');
       setDurabilityInfo(info);
@@ -148,13 +149,13 @@ export default function SorobanStoragePage() {
         durability: 'Durability information could not be loaded. Retry to load it again.',
       }));
     } finally {
-      setLoading({ ...loading, durability: false });
+      setLoading((prev) => ({ ...prev, durability: false }));
     }
   };
 
   const handleQueryStorage = async () => {
-    setLoading({ ...loading, query: true });
-    setErrors({ ...errors, query: '' });
+    setLoading((prev) => ({ ...prev, query: true }));
+    setErrors((prev) => ({ ...prev, query: '' }));
 
     try {
       const result = await apiFetch<any>('/soroban-storage/query', {
@@ -163,15 +164,15 @@ export default function SorobanStoragePage() {
       });
       setQueryResult(result);
     } catch (error: any) {
-      setErrors({ ...errors, query: error.message });
+      setErrors((prev) => ({ ...prev, query: error.message }));
     } finally {
-      setLoading({ ...loading, query: false });
+      setLoading((prev) => ({ ...prev, query: false }));
     }
   };
 
   const handleCompareStorage = async () => {
-    setLoading({ ...loading, compare: true });
-    setErrors({ ...errors, compare: '' });
+    setLoading((prev) => ({ ...prev, compare: true }));
+    setErrors((prev) => ({ ...prev, compare: '' }));
 
     try {
       const result = await apiFetch<any>('/soroban-storage/compare', {
@@ -184,15 +185,15 @@ export default function SorobanStoragePage() {
       });
       setCompareResult(result);
     } catch (error: any) {
-      setErrors({ ...errors, compare: error.message });
+      setErrors((prev) => ({ ...prev, compare: error.message }));
     } finally {
-      setLoading({ ...loading, compare: false });
+      setLoading((prev) => ({ ...prev, compare: false }));
     }
   };
 
   const handleCreateTypedKey = async () => {
-    setLoading({ ...loading, typedKey: true });
-    setErrors({ ...errors, typedKey: '' });
+    setLoading((prev) => ({ ...prev, typedKey: true }));
+    setErrors((prev) => ({ ...prev, typedKey: '' }));
 
     try {
       const result = await apiFetch<any>('/soroban-storage/create-typed-key', {
@@ -207,9 +208,9 @@ export default function SorobanStoragePage() {
         storageKey: result.xdr,
       });
     } catch (error: any) {
-      setErrors({ ...errors, typedKey: error.message || String(error) });
+      setErrors((prev) => ({ ...prev, typedKey: error.message || String(error) }));
     } finally {
-      setLoading({ ...loading, typedKey: false });
+      setLoading((prev) => ({ ...prev, typedKey: false }));
     }
   };
 

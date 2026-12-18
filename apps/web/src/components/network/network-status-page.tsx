@@ -72,7 +72,8 @@ export default function NetworkStatusPageContent() {
   const [status, setStatus] = useState<NetworkStatusResult | null>(null);
   const [history, setHistory] = useState<NetworkHistoryResult | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [statusError, setStatusError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [profiles, setProfiles] = useState<NetworkProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [showProfileManager, setShowProfileManager] = useState(false);
@@ -98,35 +99,48 @@ export default function NetworkStatusPageContent() {
 
   useEffect(() => () => cancelVerification(), []);
 
+  const pollSeqRef = useRef(0);
+
   useEffect(() => {
     let cancelled = false;
 
     async function fetchData() {
+      const requestId = ++pollSeqRef.current;
       try {
-        setError('');
-        const [statusData, historyData] = await Promise.all([
+        const [statusResult, historyResult] = await Promise.allSettled([
           getNetworkStatus(network),
           getNetworkHistory(network, windowMinutes),
         ]);
 
-        if (!cancelled) {
-          setStatus(statusData);
-          setHistory(historyData);
+        if (cancelled || requestId !== pollSeqRef.current) return;
+
+        if (statusResult.status === 'fulfilled') {
+          setStatus(statusResult.value);
+          setStatusError('');
+        } else {
+          console.error(statusResult.reason);
+          setStatusError('Could not load current network status.');
         }
-      } catch (err) {
-        console.error(err);
-        if (!cancelled) setError('Could not load network status history.');
+
+        if (historyResult.status === 'fulfilled') {
+          setHistory(historyResult.value);
+          setHistoryError('');
+        } else {
+          console.error(historyResult.reason);
+          setHistoryError('Could not load network status history.');
+        }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && requestId === pollSeqRef.current) setLoading(false);
       }
     }
 
     setLoading(true);
-    fetchData();
-    const interval = setInterval(fetchData, 60000);
+    void fetchData();
+    const interval = setInterval(() => void fetchData(), 60000);
 
     return () => {
       cancelled = true;
+      pollSeqRef.current += 1;
       clearInterval(interval);
     };
   }, [network, windowMinutes]);
@@ -340,16 +354,26 @@ export default function NetworkStatusPageContent() {
     );
   }
 
-  if (error || !status || !history) {
+  if (!status && !history) {
     return (
       <div className="flex h-[50vh] items-center justify-center p-8 text-red-500">
-        {error || 'Network status is unavailable.'}
+        {statusError || historyError || 'Network status is unavailable.'}
       </div>
     );
   }
 
-  const { ledger, fees, latency } = status;
-  const summary = history.summary;
+  const { ledger, fees, latency } = status ?? {
+    ledger: { sequence: 0, closedAt: '' },
+    fees: { lastLedgerBaseFee: 0, minAcceptedFee: 0 },
+    latency: 0,
+  };
+  const summary = history?.summary ?? {
+    uptimePercent: 0,
+    sampleCount: 0,
+    p50LatencyMs: 0,
+    p95LatencyMs: 0,
+    outageCount: 0,
+  };
   const latencyState =
     latency < 500
       ? 'text-emerald-600 bg-emerald-500/10'
@@ -664,7 +688,7 @@ export default function NetworkStatusPageContent() {
               <div>
                 <h2 className="text-xl font-semibold">Latency History</h2>
                 <p className="text-sm text-muted-foreground">
-                  {formatRange(history.from, history.to)}
+                  {history ? formatRange(history.from, history.to) : historyError || 'History unavailable'}
                 </p>
               </div>
               <div className="flex items-center gap-3 text-xs text-muted-foreground">
