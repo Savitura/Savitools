@@ -40,7 +40,7 @@ function describeProvider(id: SelectableProvider): string {
 
 export function ApiSelector({ selected, onSelect, className }: ApiSelectorProps) {
   return (
-    <div className={cn('flex gap-2', className)}>
+    <div className={cn('flex flex-col gap-2 sm:flex-row', className)}>
       {providers.map((provider) => (
         <button
           key={provider.id}

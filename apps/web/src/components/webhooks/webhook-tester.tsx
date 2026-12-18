@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { addRecentItem } from '@/lib/recent-items';
 import { useCommandPalette, ShortcutBadge } from '@/components/command-palette';
 import {
@@ -117,6 +117,13 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+function templateOptionId(template: WebhookTemplate) {
+  return `webhook-template-${template.provider}-${template.eventType}`.replace(
+    /[^a-zA-Z0-9_-]/g,
+    '-',
+  );
+}
+
 export function WebhookTester() {
   const [templates, setTemplates] = useState<WebhookTemplate[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(true);
@@ -155,8 +162,23 @@ export function WebhookTester() {
   const [templateSavedMsg, setTemplateSavedMsg] = useState(false);
 
   const [eventDropdownOpen, setEventDropdownOpen] = useState(false);
+  const [activeTemplateIndex, setActiveTemplateIndex] = useState(0);
+  const [statusMessage, setStatusMessage] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const templateTriggerRef = useRef<HTMLButtonElement>(null);
+  const templateListRef = useRef<HTMLDivElement>(null);
+  const sendButtonRef = useRef<HTMLButtonElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  // Set once the editor holds content the user chose (typed, picked a template,
+  // selected or replayed history). After that, template loads must never
+  // replace the draft with a sample (#752).
+  const draftTouchedRef = useRef(false);
+
+  const setDraft = useCallback((payload: string, eventType?: string) => {
+    draftTouchedRef.current = true;
+    if (eventType !== undefined) setSelectedEventType(eventType);
+    setPayloadEditor(payload);
+  }, []);
 
   const loadTemplates = useCallback(async () => {
     setTemplatesLoading(true);
@@ -164,7 +186,9 @@ export function WebhookTester() {
     try {
       const data = await fetchWebhookTemplates();
       setTemplates(data);
-      if (data.length > 0) {
+      // Only prefill a sample on a fresh visit: a slow response must not
+      // overwrite a draft or a history selection made while it was in flight.
+      if (data.length > 0 && !draftTouchedRef.current) {
         setSelectedEventType(data[0].eventType);
         setPayloadEditor(JSON.stringify(data[0].samplePayload, null, 2));
       }
@@ -180,16 +204,19 @@ export function WebhookTester() {
     try {
       const data = await fetchWebhookHistory();
       setHistory(data);
-      if (data.length > 0 && !result) {
-        setResult(data[0]);
+      // Functional update keeps this callback stable: depending on `result`
+      // re-ran the mount effect (and its template load) on every selection.
+      if (data.length > 0) {
+        setResult((current) => current ?? data[0]);
       }
     } catch {
       // silently fail on history load
     } finally {
       setHistoryLoading(false);
     }
-  }, [result]);
+  }, []);
 
+  // Initial load only — both loaders are stable, so this runs once per mount.
   useEffect(() => {
     void loadTemplates();
     void loadHistory();
@@ -292,11 +319,59 @@ export function WebhookTester() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleEventTypeSelect = (template: WebhookTemplate) => {
-    setSelectedEventType(template.eventType);
-    setPayloadEditor(JSON.stringify(template.samplePayload, null, 2));
+  const closeTemplateList = (restoreFocus: boolean) => {
     setEventDropdownOpen(false);
+    if (restoreFocus) templateTriggerRef.current?.focus();
   };
+
+  const openTemplateList = () => {
+    if (templates.length === 0) return;
+    const selected = templates.findIndex((tpl) => tpl.eventType === selectedEventType);
+    setActiveTemplateIndex(selected >= 0 ? selected : 0);
+    setEventDropdownOpen(true);
+  };
+
+  const handleEventTypeSelect = (template: WebhookTemplate) => {
+    setDraft(JSON.stringify(template.samplePayload, null, 2), template.eventType);
+    closeTemplateList(true);
+  };
+
+  const handleTemplateListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeTemplateList(true);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveTemplateIndex((index) => Math.min(templates.length - 1, index + 1));
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveTemplateIndex((index) => Math.max(0, index - 1));
+      return;
+    }
+    if (event.key === 'Home') {
+      event.preventDefault();
+      setActiveTemplateIndex(0);
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      setActiveTemplateIndex(Math.max(0, templates.length - 1));
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      const template = templates[activeTemplateIndex];
+      if (template) handleEventTypeSelect(template);
+    }
+  };
+
+  useEffect(() => {
+    if (eventDropdownOpen) templateListRef.current?.focus();
+  }, [eventDropdownOpen]);
 
   const restoreMethodFromHistory = (value: unknown) => {
     const restored = restoreWebhookMethod(value);
@@ -316,6 +391,7 @@ export function WebhookTester() {
 
     setSending(true);
     setSendError(null);
+    setStatusMessage(repeatCount > 1 ? `Sending ${repeatCount} webhooks` : 'Sending webhook');
 
     try {
       let parsedPayload: Record<string, unknown> | undefined;
@@ -360,8 +436,17 @@ export function WebhookTester() {
       }
 
       await loadHistory();
-      resultRef.current?.scrollIntoView({ behavior: 'smooth' });
+      const count = Array.isArray(response) ? response.length : 1;
+      const statusLabel = lastEntry?.responseStatus
+        ? `HTTP ${lastEntry.responseStatus}`
+        : 'no HTTP status';
+      setStatusMessage(
+        count > 1
+          ? `Finished ${count} deliveries. Last response ${statusLabel}.`
+          : `Webhook delivered. Response ${statusLabel}.`,
+      );
     } catch (err) {
+      setStatusMessage('');
       setSendError(apiErrorMessage(err, 'Failed to send webhook'));
     } finally {
       setSending(false);
@@ -421,8 +506,7 @@ export function WebhookTester() {
       const res = await replayWebhook(historyId);
       setResult(res);
       setEndpointUrl(res.endpointUrl);
-      setSelectedEventType(res.eventType);
-      setPayloadEditor(formatJson(res.payload));
+      setDraft(formatJson(res.payload), res.eventType);
       restoreMethodFromHistory(res.method);
       await loadHistory();
     } catch (err) {
@@ -488,27 +572,65 @@ export function WebhookTester() {
           </div>
 
           {/* Template Dropdown */}
-          <div className="relative">
-            <label className="block text-xs font-medium text-muted-foreground mb-1">
+          <div className="relative" ref={dropdownRef}>
+            <label
+              id="webhook-template-label"
+              className="block text-xs font-medium text-muted-foreground mb-1"
+            >
               Load Sample Template
             </label>
             <button
+              ref={templateTriggerRef}
               type="button"
-              onClick={() => setEventDropdownOpen(!eventDropdownOpen)}
+              aria-haspopup="listbox"
+              aria-expanded={eventDropdownOpen}
+              aria-controls="webhook-template-listbox"
+              aria-labelledby="webhook-template-label webhook-template-value"
+              onClick={() => (eventDropdownOpen ? closeTemplateList(false) : openTemplateList())}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  openTemplateList();
+                } else if (event.key === 'Escape' && eventDropdownOpen) {
+                  event.preventDefault();
+                  closeTemplateList(true);
+                }
+              }}
               className="w-full flex items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-xs font-mono text-left"
             >
-              <span>{selectedEventType || 'Select webhook template...'}</span>
+              <span id="webhook-template-value">
+                {selectedEventType || 'Select webhook template...'}
+              </span>
               <ChevronDown className="h-4 w-4 text-muted-foreground" />
             </button>
 
             {eventDropdownOpen && (
-              <div className="absolute z-20 mt-1 w-full rounded-md border border-border bg-popover shadow-md max-h-60 overflow-y-auto">
-                {templates.map((tpl) => (
-                  <button
+              <div
+                id="webhook-template-listbox"
+                role="listbox"
+                tabIndex={-1}
+                ref={templateListRef}
+                aria-labelledby="webhook-template-label"
+                aria-activedescendant={
+                  templates[activeTemplateIndex]
+                    ? templateOptionId(templates[activeTemplateIndex])
+                    : undefined
+                }
+                onKeyDown={handleTemplateListKeyDown}
+                className="absolute z-20 mt-1 w-full rounded-md border border-border bg-popover shadow-md max-h-60 overflow-y-auto"
+              >
+                {templates.map((tpl, index) => (
+                  <div
                     key={`${tpl.provider}-${tpl.eventType}`}
-                    type="button"
+                    id={templateOptionId(tpl)}
+                    role="option"
+                    aria-selected={tpl.eventType === selectedEventType}
+                    onMouseEnter={() => setActiveTemplateIndex(index)}
                     onClick={() => handleEventTypeSelect(tpl)}
-                    className="w-full text-left px-3 py-2 text-xs hover:bg-muted/50 transition-colors border-b border-border/50 last:border-0"
+                    className={cn(
+                      'w-full text-left px-3 py-2 text-xs hover:bg-muted/50 transition-colors border-b border-border/50 last:border-0',
+                      index === activeTemplateIndex && 'bg-muted/50',
+                    )}
                   >
                     <div className="font-medium font-mono text-foreground">
                       [{tpl.provider.toUpperCase()}] {tpl.eventType}
@@ -516,7 +638,7 @@ export function WebhookTester() {
                     <div className="text-[11px] text-muted-foreground truncate">
                       {tpl.description}
                     </div>
-                  </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -548,7 +670,8 @@ export function WebhookTester() {
             </div>
             <textarea
               value={payloadEditor}
-              onChange={(e) => setPayloadEditor(e.target.value)}
+              onChange={(e) => setDraft(e.target.value)}
+              aria-label="Webhook payload editor"
               rows={10}
               className={cn(
                 'w-full rounded-md border bg-background p-3 font-mono text-xs leading-relaxed focus:outline-none focus:ring-1',
@@ -739,15 +862,24 @@ export function WebhookTester() {
         </div>
 
         {/* Send Action */}
+        <p className="sr-only" role="status" aria-live="polite">
+          {statusMessage}
+        </p>
+
         {sendError && (
-          <div className="rounded-md bg-red-500/15 border border-red-500/30 p-3 text-xs text-red-400 flex items-center gap-2">
+          <div
+            role="alert"
+            className="rounded-md bg-red-500/15 border border-red-500/30 p-3 text-xs text-red-400 flex items-center gap-2"
+          >
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{sendError}</span>
           </div>
         )}
 
         <button
+          ref={sendButtonRef}
           type="button"
+          aria-busy={sending}
           onClick={() => void handleSend()}
           disabled={sending || !endpointUrl || !payloadValid}
           title="Send Webhook (Cmd+Enter)"
@@ -788,6 +920,29 @@ export function WebhookTester() {
               </div>
             )}
           </div>
+
+          {resultsList.length > 1 && (
+            <ul aria-label="Deliveries from this run" className="space-y-1">
+              {resultsList.map((entry, index) => {
+                const selected = result?.id === entry.id;
+                return (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      aria-current={selected ? 'true' : undefined}
+                      onClick={() => setResult(entry)}
+                      className={cn(
+                        'w-full rounded border px-2 py-1 text-left text-xs font-mono',
+                        selected ? 'border-primary bg-primary/5' : 'border-border',
+                      )}
+                    >
+                      Delivery {index + 1}, {entry.responseStatus ?? 'error'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           {result ? (
             <div className="space-y-4">
@@ -900,8 +1055,7 @@ export function WebhookTester() {
                     onClick={() => {
                       setResult(item);
                       setEndpointUrl(item.endpointUrl);
-                      setSelectedEventType(item.eventType);
-                      setPayloadEditor(formatJson(item.payload));
+                      setDraft(formatJson(item.payload), item.eventType);
                       restoreMethodFromHistory(item.method);
                     }}
                   >

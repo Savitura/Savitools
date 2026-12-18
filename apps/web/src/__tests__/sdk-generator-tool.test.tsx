@@ -152,4 +152,33 @@ describe('SdkGeneratorPage — stale code prevention', () => {
     expect(screen.queryByText('import axios')).not.toBeInTheDocument();
     expect(screen.getByTestId('sdk-code-block')).toHaveTextContent('import requests');
   });
+
+  it('shows actionable retry feedback instead of an empty code block when code is missing', async () => {
+    apiFetchMock.mockResolvedValueOnce({});
+
+    render(<SdkGeneratorPage />);
+
+    expect(await screen.findByText('Failed to generate SDK code')).toBeInTheDocument();
+    expect(
+      screen.getByText('The SDK generator returned empty code. Please try again.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('sdk-code-block')).not.toBeInTheDocument();
+
+    apiFetchMock.mockResolvedValueOnce({ code: TYPESCRIPT_CODE });
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+
+    const codeBlock = await screen.findByTestId('sdk-code-block');
+    expect(codeBlock).toHaveTextContent('import axios');
+    expect(screen.queryByText('Failed to generate SDK code')).not.toBeInTheDocument();
+  });
+
+  it('treats whitespace-only SDK code as an error rather than a valid copy target', async () => {
+    apiFetchMock.mockResolvedValueOnce({ code: '   \n\t  ' });
+
+    render(<SdkGeneratorPage />);
+
+    expect(await screen.findByText('Failed to generate SDK code')).toBeInTheDocument();
+    expect(screen.queryByTestId('sdk-code-block')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+  });
 });

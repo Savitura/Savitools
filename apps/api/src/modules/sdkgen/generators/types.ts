@@ -200,7 +200,8 @@ export function responseSchema(
   const preferred =
     RESPONSE_PREFERENCE.find((key) => responses[key]) ??
     keys.find((key) => /^2\d\d$/.test(key)) ??
-    (responses.default ? 'default' : keys[0]);
+    keys.find((key) => /^2xx$/i.test(key)) ??
+    (responses.default ? 'default' : undefined);
   const response = preferred ? responses[preferred] : undefined;
   if (!response?.content) return undefined;
   const media =
