@@ -13,7 +13,7 @@ import {
   type NetworkChoice,
 } from '@/lib/api';
 import { Loader2, RefreshCw, Search, Star, Trash2, Calculator, TrendingUp } from 'lucide-react';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ErrorState } from './state-display';
 
 const TESTNET_USDC_ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -49,23 +49,29 @@ export function LiquidityPoolsTool() {
   const [shareValue, setShareValue] = useState<ShareValueResult | null>(null);
 
   const [watchedPools, setWatchedPools] = useState<WatchedPoolItem[]>([]);
+  const [watchedPoolsError, setWatchedPoolsError] = useState<string | null>(null);
+  const calcRequestRef = useRef(0);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const fetchWatched = useCallback(async () => {
+    setWatchedPoolsError(null);
+    try {
+      const pools = await getWatchedPools();
+      setWatchedPools(pools);
+    } catch (err) {
+      const status = (err as { status?: number } | null)?.status;
+      if (status !== 401 && status !== 403) {
+        setWatchedPoolsError(err instanceof Error ? err.message : 'Failed to load watched pools');
+      }
+    }
+  }, []);
+
   // Fetch watched pools on mount
   useEffect(() => {
-    const fetchWatched = async () => {
-      try {
-        const pools = await getWatchedPools();
-        setWatchedPools(pools);
-      } catch (err) {
-        // Not authenticated - that's okay
-        console.log('Not authenticated or no watched pools');
-      }
-    };
-    fetchWatched();
-  }, []);
+    void fetchWatched();
+  }, [fetchWatched]);
 
   const handleSearch = useCallback(async () => {
     setLoading(true);
@@ -87,27 +93,36 @@ export function LiquidityPoolsTool() {
   }, [assetA, assetB, network]);
 
   const handleSelectPool = async (pool: PoolDetails) => {
+    calcRequestRef.current += 1;
     setSelectedPool(pool);
     setShareValue(null);
   };
 
   const handleCalculateValue = async () => {
     if (!selectedPool || !shareAmount) return;
+    const requestId = ++calcRequestRef.current;
+    const targetPoolId = selectedPool.poolId;
 
     setLoading(true);
     setError(null);
 
     try {
       const result = await calculateShareValue({
-        poolId: selectedPool.poolId,
+        poolId: targetPoolId,
         shares: shareAmount,
         network,
       });
-      setShareValue(result);
+      if (calcRequestRef.current === requestId) {
+        setShareValue(result);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Calculation failed');
+      if (calcRequestRef.current === requestId) {
+        setError(err instanceof Error ? err.message : 'Calculation failed');
+      }
     } finally {
-      setLoading(false);
+      if (calcRequestRef.current === requestId) {
+        setLoading(false);
+      }
     }
   };
 
@@ -250,6 +265,14 @@ export function LiquidityPoolsTool() {
 
       {error && <ErrorState message={error} onRetry={() => setError(null)} />}
 
+      {watchedPoolsError && (
+        <ErrorState
+          message={watchedPoolsError}
+          onRetry={() => void fetchWatched()}
+          retryLabel="Retry watched pools"
+        />
+      )}
+
       {/* Watched Pools */}
       {watchedPools.length > 0 && (
         <div className="space-y-3">
@@ -372,7 +395,11 @@ export function LiquidityPoolsTool() {
               type="text"
               placeholder="e.g. 100.0000000"
               value={shareAmount}
-              onChange={(e) => setShareAmount(e.target.value)}
+              onChange={(e) => {
+                calcRequestRef.current += 1;
+                setShareAmount(e.target.value);
+                setShareValue(null);
+              }}
               className="w-full px-3 py-2 text-sm font-mono rounded-md border border-border bg-background"
             />
           </div>

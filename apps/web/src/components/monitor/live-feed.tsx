@@ -32,6 +32,8 @@ export function LiveFeed({ watch, liveEvents }: { watch?: Watch; liveEvents: Wat
   const [exportError, setExportError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const feedRef = useRef<HTMLDivElement>(null);
+  const historyRequestRef = useRef(0);
+  const watchId = watch?.id;
 
   const handleExportCsv = async () => {
     if (!watch) return;
@@ -56,7 +58,8 @@ export function LiveFeed({ watch, liveEvents }: { watch?: Watch; liveEvents: Wat
     }
   };
 
-  const loadHistory = useCallback(async (watchId: string, q = '') => {
+  const loadHistory = useCallback(async (targetWatchId: string, q = '') => {
+    const requestId = ++historyRequestRef.current;
     setHistoryLoading(true);
     setHistoryError(null);
     try {
@@ -65,26 +68,31 @@ export function LiveFeed({ watch, liveEvents }: { watch?: Watch; liveEvents: Wat
       // share the same filters (see Savitura/Savitools#147).
       const page = trimmed
         ? await apiFetch<Paginated<WatchEvent>>(
-            `/monitor/search?watchId=${encodeURIComponent(watchId)}&q=${encodeURIComponent(trimmed)}&limit=100`,
+            `/monitor/search?watchId=${encodeURIComponent(targetWatchId)}&q=${encodeURIComponent(trimmed)}&limit=100`,
           )
-        : await apiFetch<Paginated<WatchEvent>>(`/monitor/watches/${watchId}/events?limit=100`);
+        : await apiFetch<Paginated<WatchEvent>>(`/monitor/watches/${targetWatchId}/events?limit=100`);
+      if (historyRequestRef.current !== requestId) return;
       setHistory(page.items);
     } catch (err: unknown) {
+      if (historyRequestRef.current !== requestId) return;
       setHistoryError(apiErrorMessage(err, 'Failed to load event history'));
       setHistory([]);
     } finally {
-      setHistoryLoading(false);
+      if (historyRequestRef.current === requestId) {
+        setHistoryLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (!watch) {
+    if (!watchId) {
+      historyRequestRef.current += 1;
       setHistory([]);
       setHistoryError(null);
       return;
     }
-    void loadHistory(watch.id, query);
-  }, [watch, query, loadHistory]);
+    void loadHistory(watchId, query);
+  }, [watchId, query, loadHistory]);
 
   const events = useMemo(() => {
     const byId = new Map<string, WatchEvent>();

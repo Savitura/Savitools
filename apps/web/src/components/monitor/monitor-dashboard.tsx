@@ -23,6 +23,8 @@ export function MonitorDashboard() {
   const [liveAlerts, setLiveAlerts] = useState<AlertEvent[]>([]);
   const [socketStatus, setSocketStatus] = useState<SocketStatus>('connecting');
   const [socketError, setSocketError] = useState<string | null>(null);
+  const [deletingWatchId, setDeletingWatchId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const loadWatches = async () => {
     setWatchesLoading(true);
@@ -127,12 +129,23 @@ export function MonitorDashboard() {
   };
 
   const deleteWatch = async (watch: Watch) => {
-    await apiFetch<void>(`/monitor/watches/${watch.id}`, { method: 'DELETE' });
-    setWatches((current) => current.filter((item) => item.id !== watch.id));
-    setActiveWatchId((current) => {
-      if (current !== watch.id) return current;
-      return watches.find((item) => item.id !== watch.id)?.id ?? null;
-    });
+    if (deletingWatchId === watch.id) return;
+    setDeletingWatchId(watch.id);
+    setDeleteError(null);
+    try {
+      await apiFetch<void>(`/monitor/watches/${watch.id}`, { method: 'DELETE' });
+      let nextActiveId: string | null = null;
+      setWatches((current) => {
+        const remaining = current.filter((item) => item.id !== watch.id);
+        nextActiveId = remaining[0]?.id ?? null;
+        return remaining;
+      });
+      setActiveWatchId((current) => (current === watch.id ? nextActiveId : current));
+    } catch (err: unknown) {
+      setDeleteError(apiErrorMessage(err, `Failed to remove watch ${watch.label || watch.publicKey}`));
+    } finally {
+      setDeletingWatchId(null);
+    }
   };
 
   const monitorStatus: AsyncStatusAnnouncement | null = watchesError
@@ -238,6 +251,12 @@ export function MonitorDashboard() {
             </button>
           </div>
 
+          {deleteError && (
+            <div className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+              {deleteError}
+            </div>
+          )}
+
           <div className="space-y-2">
             {watchesLoading ? (
               <MonitorWatchesSkeleton />
@@ -276,11 +295,12 @@ export function MonitorDashboard() {
                     </div>
                     <button
                       type="button"
+                      disabled={deletingWatchId === watch.id}
                       onClick={(event) => {
                         event.stopPropagation();
                         void deleteWatch(watch);
                       }}
-                      className="text-muted-foreground hover:text-destructive"
+                      className="text-muted-foreground hover:text-destructive disabled:opacity-40"
                       aria-label={`Delete ${watch.label || watch.publicKey}`}
                     >
                       <Trash2 className="h-4 w-4" />
