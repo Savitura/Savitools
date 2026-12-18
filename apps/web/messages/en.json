@@ -18,7 +18,7 @@
   "common": {
     "loading": "Loading...",
     "error": "Error",
-    "success": "Success", 
+    "success": "Success",
     "cancel": "Cancel",
     "save": "Save",
     "delete": "Delete",
@@ -118,7 +118,7 @@
       "argumentTypes": {
         "address": "Address",
         "u128": "Unsigned 128-bit Integer",
-        "i128": "Signed 128-bit Integer", 
+        "i128": "Signed 128-bit Integer",
         "bytes": "Bytes",
         "string": "String",
         "bool": "Boolean",
@@ -151,7 +151,7 @@
     "sponsored": "Sponsored",
     "multisigInfo": "Multisig Information",
     "lowThreshold": "Low Threshold",
-    "medThreshold": "Medium Threshold", 
+    "medThreshold": "Medium Threshold",
     "highThreshold": "High Threshold",
     "masterWeight": "Master Key Weight",
     "signersList": "Signers List",
