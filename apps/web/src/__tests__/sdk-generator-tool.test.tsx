@@ -14,6 +14,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import SdkGeneratorPage from '@/app/sdk/page';
+import LocalizedSdkGeneratorPage from '@/app/[locale]/sdk/page';
 import { apiFetch } from '@/lib/api';
 
 // ---------------------------------------------------------------------------
@@ -180,5 +181,46 @@ describe('SdkGeneratorPage — stale code prevention', () => {
     expect(await screen.findByText('Failed to generate SDK code')).toBeInTheDocument();
     expect(screen.queryByTestId('sdk-code-block')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
+  });
+});
+
+describe.each([
+  ['/sdk', SdkGeneratorPage],
+  ['/[locale]/sdk', LocalizedSdkGeneratorPage],
+])('SdkGeneratorPage setup steps (%s)', (_route, Page) => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    apiFetchMock.mockResolvedValue({ code: TYPESCRIPT_CODE });
+  });
+
+  const setupText = () =>
+    screen.getByRole('heading', { level: 4 }).nextElementSibling?.textContent ?? '';
+
+  it('shows the Go version and no external Go dependency for the Go sample', async () => {
+    render(<Page />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Go' }));
+
+    expect(screen.getByRole('heading', { level: 4, name: 'Prerequisites' })).toBeInTheDocument();
+    const steps = setupText();
+    expect(steps).toContain('Requires Go 1.16 or later');
+    expect(steps).toContain('go run main.go');
+    // net/http is in the standard library: nothing is fetched with `go get`.
+    expect(steps).not.toMatch(/^go get/m);
+    expect(steps).not.toContain('go get net/http');
+    // A module is only initialised for the optional binary build.
+    expect(steps.indexOf('go mod init')).toBeGreaterThan(steps.indexOf('go run main.go'));
+  });
+
+  it('keeps the package install step for TypeScript and Python', async () => {
+    render(<Page />);
+    await screen.findByTestId('sdk-code-block');
+
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'Install Dependencies' }),
+    ).toBeInTheDocument();
+    expect(setupText()).toBe('npm install axios');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Python' }));
+    expect(setupText()).toBe('pip install requests');
   });
 });

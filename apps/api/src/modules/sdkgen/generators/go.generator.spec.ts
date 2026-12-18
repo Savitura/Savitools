@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { GoGenerator } from './go.generator';
 import { OpenApiSpec } from './types';
 
@@ -111,4 +113,28 @@ describe('GoGenerator', () => {
     expect(output.match(/bytes\.NewBufferString/g)).toHaveLength(2);
     expect(output).not.toContain('bytes.NewBufferString("{}")');
   });
+});
+
+describe('GoGenerator dependencies (#761)', () => {
+  // The SDK Generator page tells Go users there is nothing to `go get`; every
+  // import in the generated sample must therefore be a standard-library package.
+  const STANDARD_LIBRARY = new Set(['bytes', 'encoding/json', 'fmt', 'net/http', 'net/url', 'os']);
+
+  it.each(['fluxa', 'crowdpay'])(
+    'imports only the standard library for the bundled %s spec',
+    (name) => {
+      const bundled = JSON.parse(
+        fs.readFileSync(path.join(__dirname, '..', 'specs', `${name}.json`), 'utf8'),
+      ) as OpenApiSpec;
+      const output = new GoGenerator().generate({ spec: bundled });
+
+      const block = /^import \(\n([\s\S]*?)\n\)/m.exec(output);
+      expect(block).not.toBeNull();
+      const imports = block![1].split('\n').map((line) => line.trim().replace(/^"|"$/g, ''));
+      expect(imports.length).toBeGreaterThan(0);
+      for (const pkg of imports) {
+        expect(STANDARD_LIBRARY).toContain(pkg);
+      }
+    },
+  );
 });

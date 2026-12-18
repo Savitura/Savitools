@@ -9,6 +9,7 @@ import { SdkCodeBlock } from '@/components/SdkCodeBlock';
 import { apiFetch } from '@/lib/api';
 import { useNetwork } from '@/lib/network-context';
 import { reportClientError } from '@/lib/client-error-reporter';
+import { sdkSetupFor } from '@/lib/sdk-setup';
 import { BookOpen, Layers, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 
@@ -64,18 +65,7 @@ function SdkGeneratorTool() {
     };
   }, [selectedApi, selectedLang, retryCount]);
 
-  const getInstallCommand = () => {
-    switch (selectedLang) {
-      case 'TypeScript':
-        return 'npm install axios';
-      case 'Python':
-        return 'pip install requests';
-      case 'Go':
-        return 'go mod init example \ngo get net/http';
-      default:
-        return '';
-    }
-  };
+  const setup = sdkSetupFor(selectedLang);
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
@@ -115,13 +105,13 @@ function SdkGeneratorTool() {
             4. Replace `API_KEY` and variables with your own values.
           </p>
 
-          {getInstallCommand() && (
+          {setup && (
             <>
               <h4 className="text-xs uppercase text-muted-foreground font-semibold mb-2 mt-4">
-                Install Dependencies
+                {setup.heading}
               </h4>
               <pre className="bg-background p-3 rounded border border-border text-xs text-primary overflow-x-auto whitespace-pre-wrap">
-                {getInstallCommand()}
+                {setup.commands}
               </pre>
             </>
           )}
