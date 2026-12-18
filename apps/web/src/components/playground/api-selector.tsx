@@ -45,6 +45,7 @@ export function ApiSelector({ selected, onSelect, className }: ApiSelectorProps)
         <button
           key={provider.id}
           type="button"
+          aria-pressed={selected === provider.id}
           onClick={() => onSelect(provider.id)}
           className={cn(
             'flex-1 rounded-lg border px-4 py-3 text-left transition-colors',
