@@ -362,7 +362,9 @@ export function LiquidityPoolsTool() {
             </div>
             <div>
               <div className="text-muted-foreground">Spot Price (A/B)</div>
-              <div className="font-mono">{selectedPool.spotPriceAperB}</div>
+              <div className="font-mono">
+                {selectedPool.spotPriceAperB ?? 'Unavailable (empty pool)'}
+              </div>
             </div>
           </div>
 

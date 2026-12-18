@@ -37,13 +37,14 @@ export function WatchForm({
   if (!open) return null;
 
   const resolveFederation = async () => {
-    if (!publicKey.includes('*')) return;
+    const requestedKey = publicKey;
+    if (!requestedKey.includes('*')) return;
     setLoading(true);
     setError(null);
     try {
-      const record = await Federation.Server.resolve(publicKey);
-      setPublicKey(record.account_id);
-      setEventTypes(['transaction', 'payment']);
+      const record = await Federation.Server.resolve(requestedKey);
+      // Only apply the resolved address if the user has not edited the field since lookup began.
+      setPublicKey((current) => (current === requestedKey ? record.account_id : current));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Federation lookup failed');
     } finally {

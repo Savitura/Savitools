@@ -44,8 +44,8 @@ export interface PoolDetails {
   feePct: string;
   totalTrustlines: number;
   type: string;
-  spotPriceAperB: string;
-  spotPriceBperA: string;
+  spotPriceAperB: string | null;
+  spotPriceBperA: string | null;
 }
 
 export interface ShareValueResult {
@@ -239,10 +239,11 @@ export class LiquidityPoolsService {
     const reserveA = toStroops(ra.amount);
     const reserveB = toStroops(rb.amount);
 
-    // Calculate spot prices (A per B and B per A)
+    // Calculate spot prices only when both reserves are non-zero (empty pools have no spot price)
     const STROOP = 10_000_000n;
-    const spotPriceAperB = (reserveA * STROOP) / reserveB;
-    const spotPriceBperA = (reserveB * STROOP) / reserveA;
+    const hasReserves = reserveA > 0n && reserveB > 0n;
+    const spotPriceAperB = hasReserves ? fromStroops((reserveA * STROOP) / reserveB) : null;
+    const spotPriceBperA = hasReserves ? fromStroops((reserveB * STROOP) / reserveA) : null;
 
     const feePct = (pool.fee_bp / 100).toFixed(2);
 
@@ -257,8 +258,8 @@ export class LiquidityPoolsService {
       feePct: `${feePct}%`,
       totalTrustlines: pool.total_trustlines,
       type: pool.type,
-      spotPriceAperB: fromStroops(spotPriceAperB),
-      spotPriceBperA: fromStroops(spotPriceBperA),
+      spotPriceAperB,
+      spotPriceBperA,
     };
   }
 }

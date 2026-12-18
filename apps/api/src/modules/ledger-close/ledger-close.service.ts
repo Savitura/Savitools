@@ -113,7 +113,7 @@ export class LedgerCloseService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const server = new StellarSdk.Horizon.Server(horizonBaseUrl);
-      const latestLedgersPage = await server.ledgers().order('desc').limit(1).call();
+      const latestLedgersPage = await server.ledgers().order('desc').limit(2).call();
 
       if (latestLedgersPage.records.length === 0) {
         this.logger.warn(`No ledgers found for ${network}`);
@@ -121,19 +121,35 @@ export class LedgerCloseService implements OnModuleInit, OnModuleDestroy {
       }
 
       const latestLedger = latestLedgersPage.records[0] as any;
-      const _closeTime = new Date(latestLedger.closed_at).getTime();
+      const previousLedger = latestLedgersPage.records[1] as any;
+
+      // Avoid inserting duplicate samples for the same network and ledger sequence.
+      const existing = await this.ledgerCloseStatRepository.findOne({
+        where: { network, ledgerSequence: latestLedger.sequence },
+      });
+      if (existing) {
+        return;
+      }
+
+      const latestCloseMs = new Date(latestLedger.closed_at).getTime();
       const latencyMs = Date.now() - startedAt;
 
-      const rawClosingTime =
-        typeof latestLedger.closing_time === 'number' ? latestLedger.closing_time : 0;
-      const closeTimeSeconds = parseFloat((rawClosingTime / 1000).toFixed(2));
+      let closeTimeSeconds: number | null = null;
+      if (typeof latestLedger.closing_time === 'number' && Number.isFinite(latestLedger.closing_time)) {
+        closeTimeSeconds = parseFloat((latestLedger.closing_time / 1000).toFixed(2));
+      } else if (previousLedger?.closed_at && Number.isFinite(latestCloseMs)) {
+        const previousCloseMs = new Date(previousLedger.closed_at).getTime();
+        if (Number.isFinite(previousCloseMs) && latestCloseMs >= previousCloseMs) {
+          closeTimeSeconds = parseFloat(((latestCloseMs - previousCloseMs) / 1000).toFixed(2));
+        }
+      }
 
       await this.ledgerCloseStatRepository.save(
         this.ledgerCloseStatRepository.create({
           network,
           ledgerSequence: latestLedger.sequence,
           closeTime: new Date(latestLedger.closed_at),
-          closeTimeSeconds,
+          closeTimeSeconds: closeTimeSeconds as any,
           latencyMs,
           p50LatencyMs: null,
           p95LatencyMs: null,
@@ -201,12 +217,17 @@ export class LedgerCloseService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
-    const closeTimes = stats.map((s) => s.closeTimeSeconds);
+    const closeTimes = stats
+      .map((s) => s.closeTimeSeconds)
+      .filter((time): time is number => typeof time === 'number' && Number.isFinite(time));
     const latencies = stats.map((s) => s.latencyMs).sort((a, b) => a - b);
     const totalTransactions = stats.reduce((sum, s) => sum + (s.transactionCount ?? 0), 0);
     const totalOperations = stats.reduce((sum, s) => sum + (s.operationCount ?? 0), 0);
 
-    const avgCloseTimeSeconds = closeTimes.reduce((sum, time) => sum + time, 0) / closeTimes.length;
+    const avgCloseTimeSeconds =
+      closeTimes.length > 0
+        ? closeTimes.reduce((sum, time) => sum + time, 0) / closeTimes.length
+        : 0;
     const avgLatencyMs = latencies.reduce((sum, latency) => sum + latency, 0) / latencies.length;
 
     return {
