@@ -319,5 +319,14 @@
     "currency": "{amount, number, currency}",
     "decimal": "{amount, number}",
     "percent": "{amount, number, percent}"
+  },
+  "playground": {
+    "title": "API Playground",
+    "description": "Explore and test the Fluxa and CrowdPay APIs interactively. Send real requests, inspect responses, and copy cURL commands.",
+    "loadingPlayground": "Loading playground…",
+    "loadingSpec": "Loading API specification…",
+    "loadFailed": "Failed to load the {provider} API specification. {error}",
+    "retry": "Retry",
+    "selectEndpoint": "Select an endpoint from the sidebar to get started"
   }
 }

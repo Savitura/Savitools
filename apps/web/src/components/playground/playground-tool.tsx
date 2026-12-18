@@ -15,6 +15,11 @@ import {
   type PlaygroundProvider,
   type PlaygroundProxyResult,
 } from '@/lib/api';
+import {
+  formatPlaygroundCopy,
+  resolvePlaygroundCopy,
+  type PlaygroundCopy,
+} from '@/lib/playground-copy';
 
 interface Endpoint {
   method: string;
@@ -43,7 +48,13 @@ interface HistoryEntry {
   endpoint: Endpoint;
 }
 
-export function PlaygroundTool() {
+interface PlaygroundToolProps {
+  /** Locale copy for navigation and status text (#781); English when omitted. */
+  copy?: Partial<PlaygroundCopy>;
+}
+
+export function PlaygroundTool({ copy: localeCopy }: PlaygroundToolProps = {}) {
+  const copy = resolvePlaygroundCopy(localeCopy);
   const [selectedProvider, setSelectedProvider] = useState<PlaygroundProvider>('fluxa');
   const [spec, setSpec] = useState<Record<string, unknown> | null>(null);
   const [specLoading, setSpecLoading] = useState(false);
@@ -244,7 +255,7 @@ export function PlaygroundTool() {
   if (!spec && specLoading) {
     return (
       <div className="flex items-center justify-center py-16">
-        <p className="text-sm text-muted-foreground">Loading API specification…</p>
+        <p className="text-sm text-muted-foreground">{copy.loadingSpec}</p>
       </div>
     );
   }
@@ -252,8 +263,11 @@ export function PlaygroundTool() {
   if (specError && !spec) {
     return (
       <ToolEmptyState
-        message={`Failed to load the ${selectedProvider === 'fluxa' ? 'Fluxa' : 'CrowdPay'} API specification. ${specError}`}
-        exampleLabel="Retry"
+        message={formatPlaygroundCopy(copy.loadFailed, {
+          provider: selectedProvider === 'fluxa' ? 'Fluxa' : 'CrowdPay',
+          error: specError,
+        })}
+        exampleLabel={copy.retry}
         onExample={() => void loadSpec(selectedProvider)}
       />
     );
@@ -263,11 +277,11 @@ export function PlaygroundTool() {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <ApiSelector
-          selected={provider}
+          selected={selectedProvider}
           onSelect={handleProviderChange}
           className="flex-1 min-w-0"
         />
-        <KeyManager provider={provider} className="self-start sm:self-auto" />
+        <KeyManager provider={selectedProvider} className="self-start sm:self-auto" />
       </div>
 
       {spec && (
@@ -310,9 +324,7 @@ export function PlaygroundTool() {
               </>
             ) : (
               <div className="flex items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 py-16">
-                <p className="text-sm text-muted-foreground">
-                  Select an endpoint from the sidebar to get started
-                </p>
+                <p className="text-sm text-muted-foreground">{copy.selectEndpoint}</p>
               </div>
             )}
           </div>
