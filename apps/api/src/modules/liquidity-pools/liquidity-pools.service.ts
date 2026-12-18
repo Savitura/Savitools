@@ -178,15 +178,15 @@ export class LiquidityPoolsService {
   async watchPool(userId: string, dto: WatchPoolDto): Promise<WatchedPoolItem> {
     const network = dto.network ?? 'testnet';
 
-    // Verify the pool exists on Horizon
-    await this.getPoolDetails(dto.poolId, network);
+    // Verify the pool exists on Horizon and persist its canonical asset metadata
+    const verifiedPool = await this.getPoolDetails(dto.poolId, network);
 
     const watched = this.watchedPoolRepository.create({
       userId,
-      poolId: dto.poolId,
+      poolId: verifiedPool.poolId,
       network,
-      assetA: dto.assetA,
-      assetB: dto.assetB,
+      assetA: verifiedPool.assetA,
+      assetB: verifiedPool.assetB,
       label: dto.label ?? null,
     });
 

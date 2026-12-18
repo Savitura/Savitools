@@ -1,23 +1,42 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Webhook } from 'lucide-react';
 import { apiErrorMessage, apiFetch } from '@/lib/api';
 import { AlertEvent, Paginated, Watch } from './monitor-types';
 
 export function AlertPanel({ watch, liveAlerts }: { watch?: Watch; liveAlerts: AlertEvent[] }) {
   const [history, setHistory] = useState<AlertEvent[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [resendingIds, setResendingIds] = useState<Record<string, boolean>>({});
+  const [resendErrors, setResendErrors] = useState<Record<string, string>>({});
   const [webhookOpen, setWebhookOpen] = useState(false);
+  const historyReqRef = useRef(0);
+  const watchId = watch?.id;
+
+  const loadHistory = useCallback(async (id: string) => {
+    const reqId = ++historyReqRef.current;
+    setHistoryError(null);
+    try {
+      const page = await apiFetch<Paginated<AlertEvent>>(`/monitor/watches/${id}/alerts?limit=50`);
+      if (historyReqRef.current === reqId) {
+        setHistory(page.items);
+      }
+    } catch (reason) {
+      if (historyReqRef.current === reqId) {
+        setHistoryError(apiErrorMessage(reason, 'Failed to load alert history'));
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    if (!watch) {
-      setHistory([]);
-      return;
-    }
-    void apiFetch<Paginated<AlertEvent>>(`/monitor/watches/${watch.id}/alerts?limit=50`).then(
-      (page) => setHistory(page.items),
-    );
-  }, [watch]);
+    historyReqRef.current += 1;
+    setHistory([]);
+    setHistoryError(null);
+    setResendErrors({});
+    if (!watchId) return;
+    void loadHistory(watchId);
+  }, [watchId, loadHistory]);
 
   const alerts = useMemo(() => {
     const byId = new Map<string, AlertEvent>();
@@ -30,11 +49,31 @@ export function AlertPanel({ watch, liveAlerts }: { watch?: Watch; liveAlerts: A
   if (!watch) return <div className="border-t border-border" />;
 
   const resend = async (alert: AlertEvent) => {
-    const updated = await apiFetch<AlertEvent>(
-      `/monitor/watches/${watch.id}/alerts/${alert.id}/resend`,
-      { method: 'POST' },
-    );
-    setHistory((current) => [updated, ...current.filter((item) => item.id !== updated.id)]);
+    if (resendingIds[alert.id]) return;
+    setResendingIds((current) => ({ ...current, [alert.id]: true }));
+    setResendErrors((current) => {
+      const next = { ...current };
+      delete next[alert.id];
+      return next;
+    });
+    try {
+      const updated = await apiFetch<AlertEvent>(
+        `/monitor/watches/${watch.id}/alerts/${alert.id}/resend`,
+        { method: 'POST' },
+      );
+      setHistory((current) => [updated, ...current.filter((item) => item.id !== updated.id)]);
+    } catch (reason) {
+      setResendErrors((current) => ({
+        ...current,
+        [alert.id]: apiErrorMessage(reason, 'Failed to resend alert'),
+      }));
+    } finally {
+      setResendingIds((current) => {
+        const next = { ...current };
+        delete next[alert.id];
+        return next;
+      });
+    }
   };
 
   return (
@@ -55,6 +94,19 @@ export function AlertPanel({ watch, liveAlerts }: { watch?: Watch; liveAlerts: A
 
       {webhookOpen && <WebhookForm onSaved={() => setWebhookOpen(false)} />}
 
+      {historyError && (
+        <div className="mb-3 flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <span>{historyError}</span>
+          <button
+            type="button"
+            onClick={() => void loadHistory(watch.id)}
+            className="shrink-0 underline"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <div className="space-y-2">
         {alerts.map((alert) => (
           <div
@@ -72,13 +124,24 @@ export function AlertPanel({ watch, liveAlerts }: { watch?: Watch; liveAlerts: A
                 {JSON.stringify(alert.payload, null, 2)}
               </pre>
             </div>
-            <button
-              type="button"
-              onClick={() => void resend(alert)}
-              className="inline-flex items-center gap-1 text-xs text-primary"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Re-send
-            </button>
+            <div className="flex flex-col items-end gap-1">
+              <button
+                type="button"
+                disabled={Boolean(resendingIds[alert.id])}
+                onClick={() => void resend(alert)}
+                className="inline-flex items-center gap-1 text-xs text-primary disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${resendingIds[alert.id] ? 'animate-spin' : ''}`}
+                />{' '}
+                {resendingIds[alert.id] ? 'Sending…' : 'Re-send'}
+              </button>
+              {resendErrors[alert.id] && (
+                <span className="max-w-[160px] text-right text-[10px] text-destructive">
+                  {resendErrors[alert.id]}
+                </span>
+              )}
+            </div>
           </div>
         ))}
         {alerts.length === 0 && (

@@ -87,12 +87,18 @@ export function LiveFeed({ watch, liveEvents }: { watch?: Watch; liveEvents: Wat
   }, [watch, query, loadHistory]);
 
   const events = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const matchingLive = needle
+      ? liveEvents.filter((event) =>
+          JSON.stringify(event.payload ?? {}).toLowerCase().includes(needle),
+        )
+      : liveEvents;
     const byId = new Map<string, WatchEvent>();
-    [...liveEvents, ...history].forEach((event) => byId.set(event.id, event));
+    [...matchingLive, ...history].forEach((event) => byId.set(event.id, event));
     return Array.from(byId.values()).sort(
       (left, right) => new Date(right.occurredAt).getTime() - new Date(left.occurredAt).getTime(),
     );
-  }, [history, liveEvents]);
+  }, [history, liveEvents, query]);
 
   useEffect(() => {
     if (!paused && feedRef.current) {
