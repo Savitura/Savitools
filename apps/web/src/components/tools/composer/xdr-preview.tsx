@@ -8,14 +8,27 @@ interface XdrPreviewProps {
   loading?: boolean;
 }
 
+import { useEffect } from 'react';
+
 export function XdrPreview({ xdr, loading }: XdrPreviewProps) {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+    setCopyError(false);
+  }, [xdr]);
 
   const handleCopy = async () => {
     if (!xdr) return;
+    try {
     await navigator.clipboard.writeText(xdr);
     setCopied(true);
+      setCopyError(false);
     setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyError(true);
+    }
   };
 
   return (
@@ -30,6 +43,10 @@ export function XdrPreview({ xdr, loading }: XdrPreviewProps) {
             <span className="text-[10px] text-amber-400 animate-pulse">building…</span>
           )}
         </div>
+        <div className="flex items-center gap-2">
+          {copyError && (
+            <span className="text-[10px] text-destructive">Copy failed (permission denied)</span>
+          )}
         <button
           id="copy-xdr-btn"
           onClick={handleCopy}
@@ -39,9 +56,10 @@ export function XdrPreview({ xdr, loading }: XdrPreviewProps) {
           {copied ? (
             <><Check className="h-3 w-3 text-emerald-400" /> Copied</>
           ) : (
-            <><Copy className="h-3 w-3" /> Copy XDR</>
+              <><Copy className="h-3 w-3" /> {copyError ? 'Retry Copy' : 'Copy XDR'}</>
           )}
         </button>
+        </div>
       </div>
 
       <div className="relative bg-black/20 min-h-[80px] max-h-[140px] overflow-auto p-4">

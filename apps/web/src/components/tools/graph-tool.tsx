@@ -141,6 +141,8 @@ export function GraphTool() {
     depth,
   });
 
+  const activeQueryIdRef = useRef(0);
+
   const runQuery = useCallback(
     async (target = rootAccount, m = mode, d = depth) => {
       const trimmed = target.trim();
@@ -148,6 +150,7 @@ export function GraphTool() {
         setError('Enter a Stellar public key (G…).');
         return;
       }
+      const queryId = ++activeQueryIdRef.current;
       setLoading(true);
       setError(null);
       setHighlight(null);
@@ -160,13 +163,19 @@ export function GraphTool() {
           mode: m,
           network: network === 'mainnet' ? 'mainnet' : 'testnet',
         });
+        if (queryId === activeQueryIdRef.current) {
         setResult(res);
         setRootAccount(trimmed);
         setSelectedNode(null);
+        }
       } catch (err: unknown) {
+        if (queryId === activeQueryIdRef.current) {
         setError(err instanceof Error ? err.message : 'Graph request failed');
+        }
       } finally {
+        if (queryId === activeQueryIdRef.current) {
         setLoading(false);
+        }
       }
     },
     [network, rootAccount, mode, depth],

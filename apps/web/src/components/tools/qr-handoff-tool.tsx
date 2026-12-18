@@ -349,9 +349,13 @@ export default function QrHandoffTool() {
   const onFile = useCallback(
     async (file: File | undefined) => {
       if (!file) return;
+      try {
       const text = (await file.text()).trim();
       setFileNote(`Loaded ${file.name}`);
       showPreview(text);
+      } catch (error: unknown) {
+        setFileNote(`Could not read ${file.name}: ${errorMessage(error)}`);
+      }
     },
     [showPreview],
   );
