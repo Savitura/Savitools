@@ -252,6 +252,73 @@ describe('Simulator and Orderbook Tools (Issue #602)', () => {
         expect(api.getOrderQuote).toHaveBeenCalled();
         expect(screen.getByText('1.2600000')).toBeInTheDocument();
       });
+
+      const simBtn = screen.getByRole('button', { name: /send to payment simulator/i });
+      fireEvent.click(simBtn);
+
+      expect(useRouter().push).toHaveBeenCalledWith(expect.stringContaining('network=testnet'));
+    });
+
+    it('ignores stale older trade tape paging results when switching pairs', async () => {
+      let resolveFirstTrades: any = null;
+      const firstTradesPromise = new Promise((resolve) => {
+        resolveFirstTrades = resolve;
+      });
+
+      (api.getOrderbook as jest.Mock).mockResolvedValue(mockOrderbookResult);
+      (api.getOrderbookHistory as jest.Mock).mockResolvedValue([]);
+      (api.getTrades as jest.Mock)
+        .mockImplementationOnce(() => firstTradesPromise)
+        .mockResolvedValueOnce({
+          trades: [
+            {
+              ...mockTrade,
+              id: 'trade-pair-b',
+              baseAsset: 'AQUA',
+            },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        })
+        .mockResolvedValueOnce({
+          trades: [
+            {
+              ...mockTrade,
+              id: 'trade-page-a',
+              baseAsset: 'XLM',
+            },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        });
+
+      render(<OrderbookTool />);
+
+      // Wait for initial load to be in flight
+      await waitFor(() => {
+        expect(api.getTrades).toHaveBeenCalledTimes(1);
+      });
+
+      // Switch pair or trigger a change before the first trades resolve
+      const baseSelect = screen.getByDisplayValue('XLM');
+      fireEvent.change(baseSelect, { target: { value: 'AQUA' } });
+
+      await waitFor(() => {
+        expect(api.getTrades).toHaveBeenCalledTimes(2);
+      });
+
+      // Now let the second pair resolve first
+      // And then resolve the stale first pair
+      resolveFirstTrades({
+        trades: [mockTrade],
+        hasMore: true,
+        nextCursor: 'cursor-old',
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText('trade-pair-b')).toBeInTheDocument();
+        expect(screen.queryByText('trade-page-a')).not.toBeInTheDocument();
+      });
     });
   });
 });

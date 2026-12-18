@@ -221,6 +221,8 @@ export function OrderbookTool() {
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState('');
 
+  const tapeRequestId = useRef(0);
+
   const tapeRequest = useCallback(
     (cursor?: string | null) => ({
       selling: sellingParam,
@@ -239,21 +241,26 @@ export function OrderbookTool() {
 
   const loadTrades = useCallback(
     async (append: boolean, cursor?: string | null) => {
+      const reqId = ++tapeRequestId.current;
       setTradesLoading(true);
       setTradesError('');
       try {
         const result = await getTrades(tapeRequest(cursor ?? null));
+        if (reqId !== tapeRequestId.current) return;
         setTrades((prev) => (append ? [...prev, ...result.trades] : result.trades));
         setTradesCursor(result.nextCursor);
         setTradesHasMore(result.hasMore);
       } catch (err: unknown) {
+        if (reqId !== tapeRequestId.current) return;
         setTradesError(err instanceof Error ? err.message : 'Failed to load trades');
         if (!append) {
           setTrades([]);
           setTradesHasMore(false);
         }
       } finally {
+        if (reqId === tapeRequestId.current) {
         setTradesLoading(false);
+        }
       }
     },
     [tapeRequest],
@@ -301,6 +308,7 @@ export function OrderbookTool() {
       src_type: from.type,
       dst_type: to.type,
       amount,
+      network: quote.network,
     });
     if (from.type !== 'native') {
       params.set('src_code', from.code);
@@ -318,7 +326,7 @@ export function OrderbookTool() {
     const from =
       quote.side === 'sell' ? parsePairAsset(quote.selling) : parsePairAsset(quote.buying);
     const amount = quote.side === 'sell' ? quote.requestedAmount : quote.cost;
-    const params = new URLSearchParams({ prefillOp: 'payment', amount });
+    const params = new URLSearchParams({ prefillOp: 'payment', amount, network: quote.network });
     if (from.type === 'native') {
       params.set('assetCode', 'XLM');
     } else {

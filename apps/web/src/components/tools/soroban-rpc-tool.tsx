@@ -218,6 +218,7 @@ export default function SorobanRpcTool() {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<SorobanRpcExecuteResult | null>(null);
   const [runError, setRunError] = useState('');
+  const [requestId, setRequestId] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -246,11 +247,13 @@ export default function SorobanRpcTool() {
   );
 
   const selectMethod = useCallback((name: string) => {
+    setRequestId((id) => id + 1);
     setMethodName(name);
     setValues({});
     setFieldErrors({});
     setResult(null);
     setRunError('');
+    setRunning(false);
   }, []);
 
   const loadExample = useCallback(() => {
@@ -282,6 +285,8 @@ export default function SorobanRpcTool() {
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
+    const currentRequestId = requestId + 1;
+    setRequestId(currentRequestId);
     setRunning(true);
     setRunError('');
     setResult(null);
@@ -291,19 +296,36 @@ export default function SorobanRpcTool() {
         params,
         network,
       });
+      setRequestId((latestId) => {
+        if (latestId === currentRequestId) {
       setResult(response);
+        }
+        return latestId;
+      });
     } catch (error: unknown) {
+      setRequestId((latestId) => {
+        if (latestId === currentRequestId) {
       setRunError(error instanceof Error ? error.message : 'Request failed');
+        }
+        return latestId;
+      });
     } finally {
+      setRequestId((latestId) => {
+        if (latestId === currentRequestId) {
       setRunning(false);
+    }
+        return latestId;
+      });
     }
   }, [network, selected, values]);
 
   const reset = useCallback(() => {
+    setRequestId((id) => id + 1);
     setValues({});
     setFieldErrors({});
     setResult(null);
     setRunError('');
+    setRunning(false);
   }, []);
 
   return (
