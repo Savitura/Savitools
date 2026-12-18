@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { runSingleFlight, type InFlightGuard } from '@/lib/single-flight';
+import { canSendPayload, checkWebhookPayload, templatePayloadError } from '@/lib/webhook-payload';
 import {
   apiErrorMessage,
   fetchWebhookTemplates,
@@ -135,8 +136,6 @@ export function WebhookTester() {
   const [methodWarning, setMethodWarning] = useState<string | null>(null);
   const [selectedEventType, setSelectedEventType] = useState('');
   const [payloadEditor, setPayloadEditor] = useState('');
-  const [payloadValid, setPayloadValid] = useState(true);
-  const [schemaError, setSchemaError] = useState<string | null>(null);
   const [secret, setSecret] = useState('');
   const [localSignature, setLocalSignature] = useState<string | null>(null);
   const [signingStatus, setSigningStatus] = useState<WebhookSigningStatus | null>(null);
@@ -226,28 +225,11 @@ export function WebhookTester() {
     void loadHistory();
   }, [loadTemplates, loadHistory]);
 
-  // Validate JSON payload and common webhook structure schema
-  useEffect(() => {
-    if (!payloadEditor.trim()) {
-      setPayloadValid(true);
-      setSchemaError(null);
-      return;
-    }
-    try {
-      const parsed = JSON.parse(payloadEditor);
-      setPayloadValid(true);
-
-      // Check common webhook schema validations (e.g. event type or data/payload fields)
-      if (typeof parsed !== 'object' || parsed === null) {
-        setSchemaError('Payload must be a JSON object');
-      } else {
-        setSchemaError(null);
-      }
-    } catch (err) {
-      setPayloadValid(false);
-      setSchemaError(err instanceof Error ? err.message : 'Invalid JSON syntax');
-    }
-  }, [payloadEditor]);
+  // One payload rule for the editor, send and template save (see
+  // lib/webhook-payload): a JSON object, or blank to use the event template.
+  const payloadCheck = useMemo(() => checkWebhookPayload(payloadEditor), [payloadEditor]);
+  const payloadValid = canSendPayload(payloadCheck);
+  const payloadError = payloadCheck.kind === 'invalid' ? payloadCheck.message : null;
 
   useEffect(() => {
     void fetchWebhookSigningStatus()
@@ -268,14 +250,9 @@ export function WebhookTester() {
    * changes it falls back to the timestamp a send right now would use.
    */
   const signingInput = useMemo(() => {
-    if (!payloadValid || !payloadEditor.trim()) return null;
+    if (payloadCheck.kind !== 'object') return null;
 
-    let editorBody: string;
-    try {
-      editorBody = canonicalRequestBody(JSON.parse(payloadEditor));
-    } catch {
-      return null;
-    }
+    const editorBody = canonicalRequestBody(payloadCheck.value);
 
     if (result?.signature && result.signature.body === editorBody) {
       return {
@@ -286,7 +263,7 @@ export function WebhookTester() {
     }
 
     return { timestamp: String(clockSecond), body: editorBody, fromDelivery: false };
-  }, [result, payloadEditor, payloadValid, clockSecond]);
+  }, [result, payloadCheck, clockSecond]);
 
   const signedBytes = signingInput
     ? signedPayload(signingInput.timestamp, signingInput.body)
@@ -388,8 +365,8 @@ export function WebhookTester() {
       setSendError('Please enter a target endpoint URL');
       return;
     }
-    if (!payloadValid) {
-      setSendError('Please fix JSON payload syntax errors before sending');
+    if (payloadCheck.kind === 'invalid') {
+      setSendError(`${payloadCheck.message}. Fix the payload before sending.`);
       return;
     }
 
@@ -398,10 +375,8 @@ export function WebhookTester() {
     setStatusMessage(repeatCount > 1 ? `Sending ${repeatCount} webhooks` : 'Sending webhook');
 
     try {
-      let parsedPayload: Record<string, unknown> | undefined;
-      if (payloadEditor.trim()) {
-        parsedPayload = JSON.parse(payloadEditor);
-      }
+      // A blank editor omits the payload so the API sends the event template.
+      const parsedPayload = payloadCheck.kind === 'object' ? payloadCheck.value : undefined;
 
       const headersObj: Record<string, string> = {};
       for (const h of customHeaders) {
@@ -457,8 +432,7 @@ export function WebhookTester() {
     }
   }, [
     endpointUrl,
-    payloadValid,
-    payloadEditor,
+    payloadCheck,
     customHeaders,
     selectedEventType,
     secret,
@@ -482,17 +456,22 @@ export function WebhookTester() {
 
   const handleSaveTemplate = async () => {
     if (!templateNameInput.trim()) return;
+    const payloadProblem = templatePayloadError(payloadCheck);
+    if (payloadProblem || payloadCheck.kind !== 'object') {
+      setSaveTemplateError(payloadProblem);
+      return;
+    }
+    const samplePayload = payloadCheck.value;
     await runSingleFlight(savingTemplateGuard.current, async () => {
       setSavingTemplate(true);
       setSaveTemplateError(null);
       try {
-        const parsed = payloadValid ? JSON.parse(payloadEditor) : {};
         const newTpl: WebhookTemplate = {
           provider: 'crowdpay',
           eventType: templateNameInput.trim(),
           description: templateDescInput.trim() || 'Custom saved template',
           schema: { payload: 'Custom schema' },
-          samplePayload: parsed,
+          samplePayload,
         };
         await saveWebhookTemplate(newTpl);
         await loadTemplates();
@@ -660,20 +639,20 @@ export function WebhookTester() {
               <label className="text-xs font-medium text-muted-foreground">
                 Payload Body (JSON)
               </label>
-              <div className="flex items-center gap-2">
-                {!payloadValid && (
+              <div id="webhook-payload-status" className="flex items-center gap-2">
+                {payloadError && (
                   <span className="text-[11px] text-red-400 flex items-center gap-1">
-                    <AlertTriangle className="h-3 w-3" /> Invalid JSON
+                    <AlertTriangle className="h-3 w-3" /> {payloadError}
                   </span>
                 )}
-                {schemaError && payloadValid && (
-                  <span className="text-[11px] text-amber-400 flex items-center gap-1">
-                    <AlertTriangle className="h-3 w-3" /> {schemaError}
+                {payloadCheck.kind === 'empty' && (
+                  <span className="text-[11px] text-muted-foreground">
+                    Empty: the event template payload is sent
                   </span>
                 )}
-                {payloadValid && !schemaError && (
+                {payloadCheck.kind === 'object' && (
                   <span className="text-[11px] text-emerald-400 flex items-center gap-1">
-                    <CheckCircle className="h-3 w-3" /> Valid JSON
+                    <CheckCircle className="h-3 w-3" /> Valid JSON object
                   </span>
                 )}
               </div>
@@ -682,6 +661,8 @@ export function WebhookTester() {
               value={payloadEditor}
               onChange={(e) => setDraft(e.target.value)}
               aria-label="Webhook payload editor"
+              aria-invalid={!payloadValid}
+              aria-describedby="webhook-payload-status"
               rows={10}
               className={cn(
                 'w-full rounded-md border bg-background p-3 font-mono text-xs leading-relaxed focus:outline-none focus:ring-1',
