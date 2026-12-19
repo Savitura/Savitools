@@ -117,7 +117,7 @@ export class StellarTomlService {
   }
 
   /**
-   * Format stellar.toml content
+   * Format stellar.toml content while preserving header, section, and inline comments.
    */
   async format(
     content: string,
@@ -125,19 +125,14 @@ export class StellarTomlService {
     indentSize: number = 2
   ): Promise<string> {
     try {
-      const parsed = TOML.parse(content);
-      
-      // Convert back to TOML with formatting
-      const formatted = TOML.stringify(parsed);
-      
-      // Apply indentation preferences
-      if (indent === 'tabs') {
-        return formatted.replace(/^  /gm, '\t');
-      } else if (indentSize !== 2) {
-        const spaces = ' '.repeat(indentSize);
-        return formatted.replace(/^  /gm, spaces);
-      }
-      
+      // Validate syntax first so invalid TOML always fails consistently
+      TOML.parse(content);
+
+      const formatted = this.formatTomlPreservingComments(content, indent, indentSize);
+
+      // Verify formatted output remains valid TOML
+      TOML.parse(formatted);
+
       return formatted;
     } catch (error) {
       this.logger.error(`Failed to format TOML: ${error.message}`);
@@ -146,6 +141,259 @@ export class StellarTomlService {
         error: error.message
       });
     }
+  }
+
+  private formatTomlPreservingComments(
+    content: string,
+    indent: 'spaces' | 'tabs',
+    indentSize: number
+  ): string {
+    const indentUnit = indent === 'tabs' ? '\t' : ' '.repeat(Math.max(1, indentSize));
+    const rawLines = content.replace(/\r\n?/g, '\n').split('\n');
+    const output: string[] = [];
+
+    let multilineDelimiter: '"""' | "'''" | null = null;
+    let bracketDepth = 0;
+
+    for (const rawLine of rawLines) {
+      if (multilineDelimiter) {
+        output.push(rawLine);
+        multilineDelimiter = this.advanceMultilineState(rawLine, multilineDelimiter);
+        continue;
+      }
+
+      const trimmed = rawLine.trim();
+
+      if (trimmed === '') {
+        if (output.length > 0 && output[output.length - 1] !== '') {
+          output.push('');
+        }
+        continue;
+      }
+
+      if (trimmed.startsWith('#')) {
+        const prefix = bracketDepth > 0 ? indentUnit.repeat(bracketDepth) : '';
+        output.push(`${prefix}${trimmed}`);
+        continue;
+      }
+
+      const { code, comment, nextMultiline } = this.splitTomlCodeAndComment(trimmed);
+      const leadingClosers = this.countLeadingClosingBrackets(code);
+      const lineDepth = Math.max(0, bracketDepth - leadingClosers);
+      const prefix = lineDepth > 0 ? indentUnit.repeat(lineDepth) : '';
+
+      const formattedCode =
+        bracketDepth === 0 ? this.formatTomlStatement(code) : code;
+      const formattedLine = comment
+        ? `${prefix}${formattedCode} ${comment}`
+        : `${prefix}${formattedCode}`;
+
+      output.push(formattedLine);
+
+      bracketDepth = Math.max(0, bracketDepth + this.netBracketDelta(code));
+      multilineDelimiter = nextMultiline;
+    }
+
+    while (output.length > 0 && output[output.length - 1] === '') {
+      output.pop();
+    }
+
+    return output.join('\n');
+  }
+
+  private advanceMultilineState(
+    line: string,
+    currentDelimiter: '"""' | "'''"
+  ): '"""' | "'''" | null {
+    let i = 0;
+    while (i < line.length) {
+      if (currentDelimiter === '"""' && line[i] === '\\') {
+        i += 2;
+        continue;
+      }
+      if (line.startsWith(currentDelimiter, i)) {
+        return null;
+      }
+      i += 1;
+    }
+    return currentDelimiter;
+  }
+
+  private splitTomlCodeAndComment(line: string): {
+    code: string;
+    comment: string;
+    nextMultiline: '"""' | "'''" | null;
+  } {
+    let inBasic = false;
+    let inLiteral = false;
+    let multiline: '"""' | "'''" | null = null;
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+
+      if (multiline) {
+        if (multiline === '"""' && ch === '\\') {
+          i += 1;
+          continue;
+        }
+        if (line.startsWith(multiline, i)) {
+          multiline = null;
+          i += 2;
+        }
+        continue;
+      }
+
+      if (inBasic) {
+        if (ch === '\\') {
+          i += 1;
+        } else if (ch === '"') {
+          inBasic = false;
+        }
+        continue;
+      }
+
+      if (inLiteral) {
+        if (ch === "'") {
+          inLiteral = false;
+        }
+        continue;
+      }
+
+      if (line.startsWith('"""', i)) {
+        multiline = '"""';
+        i += 2;
+        continue;
+      }
+
+      if (line.startsWith("'''", i)) {
+        multiline = "'''";
+        i += 2;
+        continue;
+      }
+
+      if (ch === '"') {
+        inBasic = true;
+        continue;
+      }
+
+      if (ch === "'") {
+        inLiteral = true;
+        continue;
+      }
+
+      if (ch === '#') {
+        return {
+          code: line.slice(0, i).trimEnd(),
+          comment: line.slice(i).trimEnd(),
+          nextMultiline: null
+        };
+      }
+    }
+
+    return {
+      code: line.trimEnd(),
+      comment: '',
+      nextMultiline: multiline
+    };
+  }
+
+  private formatTomlStatement(code: string): string {
+    // Table or array-of-tables headers stay as-is
+    if (code.startsWith('[')) {
+      return code;
+    }
+
+    let inBasic = false;
+    let inLiteral = false;
+    for (let i = 0; i < code.length; i++) {
+      const ch = code[i];
+      if (inBasic) {
+        if (ch === '\\') i += 1;
+        else if (ch === '"') inBasic = false;
+        continue;
+      }
+      if (inLiteral) {
+        if (ch === "'") inLiteral = false;
+        continue;
+      }
+      if (ch === '"') {
+        inBasic = true;
+        continue;
+      }
+      if (ch === "'") {
+        inLiteral = true;
+        continue;
+      }
+      if (ch === '=') {
+        const key = code.slice(0, i).trimEnd();
+        const value = code.slice(i + 1).trimStart();
+        return `${key} = ${value}`;
+      }
+    }
+
+    return code;
+  }
+
+  private countLeadingClosingBrackets(code: string): number {
+    let count = 0;
+    for (const ch of code) {
+      if (ch === ']') count += 1;
+      else break;
+    }
+    return count;
+  }
+
+  private netBracketDelta(code: string): number {
+    // Table headers like [SECTION] or [[CURRENCIES]] are balanced, but skip them explicitly
+    if (code.startsWith('[')) {
+      return 0;
+    }
+    let delta = 0;
+    let inBasic = false;
+    let inLiteral = false;
+    let multiline: '"""' | "'''" | null = null;
+
+    for (let i = 0; i < code.length; i++) {
+      const ch = code[i];
+      if (multiline) {
+        if (multiline === '"""' && ch === '\\') i += 1;
+        else if (code.startsWith(multiline, i)) {
+          multiline = null;
+          i += 2;
+        }
+        continue;
+      }
+      if (inBasic) {
+        if (ch === '\\') i += 1;
+        else if (ch === '"') inBasic = false;
+        continue;
+      }
+      if (inLiteral) {
+        if (ch === "'") inLiteral = false;
+        continue;
+      }
+      if (code.startsWith('"""', i)) {
+        multiline = '"""';
+        i += 2;
+        continue;
+      }
+      if (code.startsWith("'''", i)) {
+        multiline = "'''";
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        inBasic = true;
+        continue;
+      }
+      if (ch === "'") {
+        inLiteral = true;
+        continue;
+      }
+      if (ch === '[') delta += 1;
+      else if (ch === ']') delta -= 1;
+    }
+    return delta;
   }
 
   /**

@@ -87,6 +87,9 @@ export default function NetworkStatusPageContent() {
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [passphraseWarning, setPassphraseWarning] = useState('');
   const [profileError, setProfileError] = useState('');
+  const [profileNotice, setProfileNotice] = useState('');
+  const [profileRefreshError, setProfileRefreshError] = useState('');
+  const [profileRefreshing, setProfileRefreshing] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const verificationRef = useRef<{ controller: AbortController; requestId: number } | null>(null);
   const verificationSequence = useRef(0);
@@ -151,9 +154,11 @@ export default function NetworkStatusPageContent() {
   }, []);
 
   async function fetchProfiles() {
+    setProfileRefreshing(true);
     try {
       const data = await listNetworkProfiles();
       setProfiles(data);
+      setProfileRefreshError('');
       const defaultProfile = data.find((p) => p.isDefault);
       if (defaultProfile && !hasManualNetworkSelection.current) {
         setActiveProfileId(defaultProfile.id);
@@ -168,7 +173,9 @@ export default function NetworkStatusPageContent() {
       }
     } catch (err) {
       console.error(err);
-      setProfileError('Could not load network profiles.');
+      setProfileRefreshError('Could not load network profiles.');
+    } finally {
+      setProfileRefreshing(false);
     }
   }
 
@@ -257,18 +264,50 @@ export default function NetworkStatusPageContent() {
     e.preventDefault();
     setProfileLoading(true);
     setProfileError('');
+    setProfileNotice('');
+    setProfileRefreshError('');
+
+    const wasEditing = Boolean(editingProfileId);
+    const submittedName = profileForm.name;
+
+    let savedProfile: NetworkProfile;
     try {
       if (editingProfileId) {
-        await updateNetworkProfile(editingProfileId, profileForm);
+        savedProfile = await updateNetworkProfile(editingProfileId, profileForm);
       } else {
-        await createNetworkProfile(profileForm);
+        savedProfile = await createNetworkProfile(profileForm);
       }
-      const data = await listNetworkProfiles();
-      setProfiles(data);
-      resetProfileForm();
     } catch (err) {
       console.error(err);
       setProfileError('Could not save profile.');
+      setProfileLoading(false);
+      return;
+    }
+
+    const savedName = savedProfile?.name || submittedName;
+    if (savedProfile?.id) {
+      setProfiles((prev) =>
+        wasEditing
+          ? prev.map((p) => (p.id === savedProfile.id ? savedProfile : p))
+          : prev.some((p) => p.id === savedProfile.id)
+            ? prev
+            : [...prev, savedProfile],
+      );
+    }
+    resetProfileForm();
+    setProfileNotice(
+      wasEditing ? `Profile "${savedName}" updated.` : `Profile "${savedName}" saved.`,
+    );
+
+    try {
+      const data = await listNetworkProfiles();
+      setProfiles(data);
+      setProfileRefreshError('');
+    } catch (err) {
+      console.error(err);
+      setProfileRefreshError(
+        'Profile was saved, but the profile list could not be refreshed.',
+      );
     } finally {
       setProfileLoading(false);
     }
@@ -450,7 +489,32 @@ export default function NetworkStatusPageContent() {
                 Close
               </button>
             </div>
-            {profileError && <p className="mb-4 text-sm text-red-500">{profileError}</p>}
+            {profileNotice && (
+              <p role="status" className="mb-4 text-sm text-emerald-600">
+                {profileNotice}
+              </p>
+            )}
+            {profileRefreshError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700"
+              >
+                <span>{profileRefreshError}</span>
+                <button
+                  type="button"
+                  onClick={() => void fetchProfiles()}
+                  disabled={profileRefreshing}
+                  className="rounded-md border border-amber-500/40 px-2.5 py-1 text-xs font-medium hover:bg-amber-500/20 disabled:opacity-50"
+                >
+                  {profileRefreshing ? 'Refreshing…' : 'Retry refresh'}
+                </button>
+              </div>
+            )}
+            {profileError && (
+              <p role="alert" className="mb-4 text-sm text-red-500">
+                {profileError}
+              </p>
+            )}
             <div className="mb-6 space-y-4">
               {profiles.map((profile) => (
                 <div

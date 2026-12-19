@@ -40,10 +40,29 @@ interface PlanResult {
   };
 }
 
+interface TransactionRow extends Transaction {
+  defaultId: string;
+}
+
+function isUntouchedPlaceholder(row: TransactionRow): boolean {
+  return (
+    row.sourceAccount.trim() === '' &&
+    !(row.description?.trim()) &&
+    row.sequenceNumber === undefined &&
+    (!row.dependencies || row.dependencies.length === 0) &&
+    row.id === row.defaultId
+  );
+}
+
+function isIncompleteRow(row: TransactionRow): boolean {
+  return row.sourceAccount.trim() === '' && !isUntouchedPlaceholder(row);
+}
+
 export default function SequencePlannerPage() {
-  const [transactions, setTransactions] = useState<Transaction[]>([
+  const [transactions, setTransactions] = useState<TransactionRow[]>([
     {
       id: 'tx-1',
+      defaultId: 'tx-1',
       sourceAccount: '',
       description: ''
     }
@@ -66,6 +85,7 @@ export default function SequencePlannerPage() {
       ...current,
       {
         id,
+        defaultId: id,
         sourceAccount: '',
         description: ''
       }
@@ -73,25 +93,50 @@ export default function SequencePlannerPage() {
   };
 
   const removeTransaction = (id: string) => {
-    setTransactions(transactions.filter(tx => tx.id !== id));
+    setTransactions((current) => current.filter(tx => tx.id !== id));
   };
 
   const updateTransaction = (id: string, field: keyof Transaction, value: any) => {
-    setTransactions(transactions.map(tx => 
-      tx.id === id ? { ...tx, [field]: value } : tx
-    ));
+    setTransactions((current) =>
+      current.map(tx => (tx.id === id ? { ...tx, [field]: value } : tx))
+    );
   };
 
+  const validTransactions = transactions.filter((tx) => tx.sourceAccount.trim() !== '');
+  const incompleteTransactions = transactions.filter(isIncompleteRow);
+
   const handlePlanSequences = async () => {
+    if (incompleteTransactions.length > 0) {
+      setError(
+        `Cannot plan sequences: ${incompleteTransactions.length} transaction ${
+          incompleteTransactions.length === 1 ? 'row is' : 'rows are'
+        } missing a source account. Enter a source account or remove the incomplete ${
+          incompleteTransactions.length === 1 ? 'row' : 'rows'
+        } before submitting.`
+      );
+      return;
+    }
+
+    if (validTransactions.length === 0) {
+      setError('Add at least one transaction with a source account before planning.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setPlanResult(null);
 
     try {
+      const payloadTransactions: Transaction[] = validTransactions.map(
+        ({ defaultId: _defaultId, ...tx }) => ({
+          ...tx,
+          sourceAccount: tx.sourceAccount.trim(),
+        })
+      );
       const result = await apiFetch<any>('/sequence-planner/plan', {
         method: 'POST',
         body: JSON.stringify({
-          transactions: transactions.filter(tx => tx.sourceAccount),
+          transactions: payloadTransactions,
           network
         })
       });
@@ -191,14 +236,21 @@ export default function SequencePlannerPage() {
               </div>
 
               <div className="space-y-4">
-                {transactions.map((tx, index) => (
-                  <Card key={tx.id} className="p-4">
+                {transactions.map((tx, index) => {
+                  const incomplete = isIncompleteRow(tx);
+                  const placeholder = isUntouchedPlaceholder(tx);
+                  return (
+                  <Card
+                    key={tx.defaultId}
+                    className={`p-4 ${incomplete ? 'border-destructive' : ''}`}
+                  >
                     <div className="flex items-start gap-4">
                       <div className="flex-1 space-y-3">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           <div className="space-y-2">
-                            <Label>Transaction ID</Label>
+                            <Label htmlFor={`tx-id-${tx.defaultId}`}>Transaction ID</Label>
                             <Input
+                              id={`tx-id-${tx.defaultId}`}
                               value={tx.id}
                               onChange={(e) => updateTransaction(tx.id, 'id', e.target.value)}
                               placeholder="tx-1"
@@ -206,19 +258,33 @@ export default function SequencePlannerPage() {
                           </div>
 
                           <div className="space-y-2">
-                            <Label>Source Account</Label>
+                            <Label htmlFor={`tx-source-${tx.defaultId}`}>Source Account</Label>
                             <Input
+                              id={`tx-source-${tx.defaultId}`}
                               value={tx.sourceAccount}
                               onChange={(e) => updateTransaction(tx.id, 'sourceAccount', e.target.value)}
                               placeholder="GABC..."
+                              aria-invalid={incomplete}
+                              className={incomplete ? 'border-destructive' : undefined}
                             />
+                            {incomplete && (
+                              <p role="alert" className="text-xs text-destructive">
+                                Missing source account. Enter a source account or remove this row before planning.
+                              </p>
+                            )}
+                            {placeholder && validTransactions.length > 0 && (
+                              <p className="text-xs text-muted-foreground">
+                                Untouched placeholder row — will be ignored unless filled in.
+                              </p>
+                            )}
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           <div className="space-y-2">
-                            <Label>Sequence Number (optional)</Label>
+                            <Label htmlFor={`tx-seq-${tx.defaultId}`}>Sequence Number (optional)</Label>
                             <Input
+                              id={`tx-seq-${tx.defaultId}`}
                               type="number"
                               value={tx.sequenceNumber || ''}
                               onChange={(e) => updateTransaction(tx.id, 'sequenceNumber', e.target.value ? parseInt(e.target.value) : undefined)}
@@ -227,8 +293,9 @@ export default function SequencePlannerPage() {
                           </div>
 
                           <div className="space-y-2">
-                            <Label>Description</Label>
+                            <Label htmlFor={`tx-desc-${tx.defaultId}`}>Description</Label>
                             <Input
+                              id={`tx-desc-${tx.defaultId}`}
                               value={tx.description || ''}
                               onChange={(e) => updateTransaction(tx.id, 'description', e.target.value)}
                               placeholder="Payment transaction"
@@ -237,8 +304,9 @@ export default function SequencePlannerPage() {
                         </div>
 
                         <div className="space-y-2">
-                          <Label>Dependencies (comma-separated IDs)</Label>
+                          <Label htmlFor={`tx-deps-${tx.defaultId}`}>Dependencies (comma-separated IDs)</Label>
                           <Input
+                            id={`tx-deps-${tx.defaultId}`}
                             value={tx.dependencies?.join(', ') || ''}
                             onChange={(e) => updateTransaction(tx.id, 'dependencies', e.target.value.split(',').map(s => s.trim()).filter(Boolean))}
                             placeholder="tx-0, setup-tx"
@@ -249,6 +317,7 @@ export default function SequencePlannerPage() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={`Remove transaction ${tx.id || index + 1}`}
                         onClick={() => removeTransaction(tx.id)}
                         disabled={transactions.length === 1}
                       >
@@ -256,8 +325,22 @@ export default function SequencePlannerPage() {
                       </Button>
                     </div>
                   </Card>
-                ))}
+                  );
+                })}
               </div>
+
+              {incompleteTransactions.length > 0 && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>Incomplete transaction rows</AlertTitle>
+                  <AlertDescription>
+                    {incompleteTransactions.length} transaction{' '}
+                    {incompleteTransactions.length === 1 ? 'row is' : 'rows are'} missing a source account.
+                    Enter a source account or remove the incomplete{' '}
+                    {incompleteTransactions.length === 1 ? 'row' : 'rows'} before planning.
+                  </AlertDescription>
+                </Alert>
+              )}
 
               <div className="flex gap-2">
                 <Button onClick={addTransaction} variant="outline">
@@ -265,7 +348,10 @@ export default function SequencePlannerPage() {
                   Add Transaction
                 </Button>
 
-                <Button onClick={handlePlanSequences} disabled={loading || !transactions.some(tx => tx.sourceAccount)}>
+                <Button
+                  onClick={handlePlanSequences}
+                  disabled={loading || validTransactions.length === 0 || incompleteTransactions.length > 0}
+                >
                   <Play className="h-4 w-4 mr-2" />
                   Plan Sequences
                 </Button>

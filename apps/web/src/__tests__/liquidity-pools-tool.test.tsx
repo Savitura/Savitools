@@ -190,4 +190,116 @@ describe('LiquidityPoolsTool', () => {
     await waitFor(() => expect(unwatchPoolMock).toHaveBeenCalledWith('watch-1'));
     expect(screen.queryByText('XLM / USDC Primary')).not.toBeInTheDocument();
   });
+
+  it('persists two independent watch changes that resolve in reverse order', async () => {
+    let resolveWatchA!: (value: WatchedPoolItem) => void;
+    let resolveWatchB!: (value: WatchedPoolItem) => void;
+
+    const watchAPromise = new Promise<WatchedPoolItem>((resolve) => {
+      resolveWatchA = resolve;
+    });
+    const watchBPromise = new Promise<WatchedPoolItem>((resolve) => {
+      resolveWatchB = resolve;
+    });
+
+    watchPoolMock
+      .mockReturnValueOnce(watchAPromise)
+      .mockReturnValueOnce(watchBPromise);
+
+    render(<LiquidityPoolsTool />);
+
+    await userEvent.click(screen.getByRole('button', { name: /search pools/i }));
+
+    // Select Pool A and trigger watch
+    const poolACard = (await screen.findByText('250000.0000000')).closest('div.cursor-pointer')!;
+    await userEvent.click(poolACard);
+    await userEvent.click(screen.getByRole('button', { name: /add to watchlist/i }));
+
+    // Select Pool B and trigger watch before Pool A resolves
+    const poolBCard = screen.getByText('50000.0000000').closest('div.cursor-pointer')!;
+    await userEvent.click(poolBCard);
+    await userEvent.click(screen.getByRole('button', { name: /add to watchlist/i }));
+
+    expect(watchPoolMock).toHaveBeenCalledTimes(2);
+
+    // Resolve in reverse order: B first, then A
+    resolveWatchB({
+      id: 'watch-b',
+      poolId: POOL_B.poolId,
+      network: 'testnet',
+      assetA: 'XLM',
+      assetB: 'USDC',
+      label: 'Pool B Watch',
+      createdAt: '2026-11-23T00:00:01.000Z',
+    });
+
+    expect(await screen.findByText('Pool B Watch')).toBeInTheDocument();
+
+    resolveWatchA({
+      id: 'watch-a',
+      poolId: POOL_A.poolId,
+      network: 'testnet',
+      assetA: 'XLM',
+      assetB: 'USDC',
+      label: 'Pool A Watch',
+      createdAt: '2026-11-23T00:00:00.000Z',
+    });
+
+    expect(await screen.findByText('Pool A Watch')).toBeInTheDocument();
+    expect(screen.getByText('Pool B Watch')).toBeInTheDocument();
+  });
+
+  it('prevents duplicate watch and unwatch mutations for the same pool while pending', async () => {
+    let resolveWatch!: (value: WatchedPoolItem) => void;
+    let resolveUnwatch!: () => void;
+
+    watchPoolMock.mockReturnValueOnce(
+      new Promise<WatchedPoolItem>((resolve) => {
+        resolveWatch = resolve;
+      }),
+    );
+    unwatchPoolMock.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveUnwatch = resolve;
+      }) as never,
+    );
+
+    render(<LiquidityPoolsTool />);
+
+    await userEvent.click(screen.getByRole('button', { name: /search pools/i }));
+    const poolACard = (await screen.findByText('250000.0000000')).closest('div.cursor-pointer')!;
+    await userEvent.click(poolACard);
+
+    const watchButton = screen.getByRole('button', { name: /add to watchlist/i });
+    await userEvent.click(watchButton);
+    expect(watchButton).toBeDisabled();
+    fireEvent.click(watchButton);
+    expect(watchPoolMock).toHaveBeenCalledTimes(1);
+
+    resolveWatch({
+      id: 'watch-dup-1',
+      poolId: POOL_A.poolId,
+      network: 'testnet',
+      assetA: 'XLM',
+      assetB: 'USDC',
+      label: 'Duplicate Guard Pool',
+      createdAt: '2026-11-23T00:00:00.000Z',
+    });
+
+    const watchedHeading = await screen.findByText('Watched Pools');
+    const watchedSection = watchedHeading.parentElement!;
+    const removeButton = within(watchedSection).getByRole('button', {
+      name: /remove from watchlist/i,
+    });
+
+    await userEvent.click(removeButton);
+    expect(removeButton).toBeDisabled();
+    fireEvent.click(removeButton);
+    expect(unwatchPoolMock).toHaveBeenCalledTimes(1);
+
+    resolveUnwatch();
+    await waitFor(() =>
+      expect(screen.queryByText('Duplicate Guard Pool')).not.toBeInTheDocument(),
+    );
+  });
 });

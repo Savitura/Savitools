@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
+import * as TOML from 'smol-toml';
 import { StellarTomlService } from './stellar-toml.service';
 
 describe('StellarTomlService', () => {
@@ -181,6 +182,9 @@ NETWORK_PASSPHRASE="Test SDF Network ; September 2015"`;
 
     it('should handle different indentation styles', async () => {
       const content = `VERSION="2.0.0"
+ACCOUNTS=[
+"GCKFBEIYTKP6JY4DOUCTNBQG2FWHUB7ETGJZ7RCDYA32U4E6T2WDDMWU"
+]
 
 [DOCUMENTATION]
 ORG_NAME="Test"`;
@@ -188,8 +192,50 @@ ORG_NAME="Test"`;
       const withSpaces = await service.format(content, 'spaces', 4);
       const withTabs = await service.format(content, 'tabs');
 
-      expect(withSpaces).toBeTruthy();
-      expect(withTabs).toBeTruthy();
+      expect(withSpaces).toContain('    "GCKFBEIYTKP6JY4DOUCTNBQG2FWHUB7ETGJZ7RCDYA32U4E6T2WDDMWU"');
+      expect(withTabs).toContain('\t"GCKFBEIYTKP6JY4DOUCTNBQG2FWHUB7ETGJZ7RCDYA32U4E6T2WDDMWU"');
+    });
+
+    it('should preserve header, currency-section, and inline comments without changing parsed values', async () => {
+      const fixture = `# Production stellar.toml header comment
+# Managed by Savitools anchor ops
+VERSION="2.0.0" # SEP-1 spec version
+NETWORK_PASSPHRASE="Public Global Stellar Network ; September 2015" # mainnet passphrase
+
+# Organization documentation section
+[DOCUMENTATION]
+ORG_NAME="Example Anchor #1" # hash inside string stays intact
+ORG_URL="https://www.example.com"
+
+# Supported fiat-backed currencies
+[[CURRENCIES]]
+# Primary USD asset issued on Stellar
+code="USD" # ISO 4217 code
+issuer="GCKFBEIYTKP6JY4DOUCTNBQG2FWHUB7ETGJZ7RCDYA32U4E6T2WDDMWU"
+display_decimals=2 # display cents
+desc="US Dollar token" # inline description note`;
+
+      const formatted = await service.format(fixture, 'spaces', 2);
+
+      // Header, section, and inline comments are all preserved
+      expect(formatted).toContain('# Production stellar.toml header comment');
+      expect(formatted).toContain('# Managed by Savitools anchor ops');
+      expect(formatted).toContain('# SEP-1 spec version');
+      expect(formatted).toContain('# mainnet passphrase');
+      expect(formatted).toContain('# Organization documentation section');
+      expect(formatted).toContain('# hash inside string stays intact');
+      expect(formatted).toContain('# Supported fiat-backed currencies');
+      expect(formatted).toContain('# Primary USD asset issued on Stellar');
+      expect(formatted).toContain('# ISO 4217 code');
+      expect(formatted).toContain('# display cents');
+      expect(formatted).toContain('# inline description note');
+
+      // Assignment spacing is normalized
+      expect(formatted).toContain('VERSION = "2.0.0" # SEP-1 spec version');
+      expect(formatted).toContain('code = "USD" # ISO 4217 code');
+
+      // Parsed TOML values remain completely identical
+      expect(TOML.parse(formatted)).toEqual(TOML.parse(fixture));
     });
   });
 

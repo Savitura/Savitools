@@ -50,6 +50,10 @@ export function LiquidityPoolsTool() {
 
   const [watchedPools, setWatchedPools] = useState<WatchedPoolItem[]>([]);
   const [watchedPoolsError, setWatchedPoolsError] = useState<string | null>(null);
+  const [pendingWatchKeys, setPendingWatchKeys] = useState<Set<string>>(() => new Set());
+  const [pendingUnwatchIds, setPendingUnwatchIds] = useState<Set<string>>(() => new Set());
+  const pendingWatchKeysRef = useRef<Set<string>>(new Set());
+  const pendingUnwatchIdsRef = useRef<Set<string>>(new Set());
   const calcRequestRef = useRef(0);
 
   const [loading, setLoading] = useState(false);
@@ -128,26 +132,62 @@ export function LiquidityPoolsTool() {
 
   const handleWatchPool = async () => {
     if (!selectedPool) return;
+    const targetPool = selectedPool;
+    const targetNetwork = network;
+    const watchKey = `${targetPool.poolId}:${targetNetwork}`;
+    if (pendingWatchKeysRef.current.has(watchKey)) return;
+
+    pendingWatchKeysRef.current.add(watchKey);
+    setPendingWatchKeys((prev) => {
+      const next = new Set(prev);
+      next.add(watchKey);
+      return next;
+    });
 
     try {
       const watched = await watchPool({
-        poolId: selectedPool.poolId,
-        assetA: selectedPool.assetA,
-        assetB: selectedPool.assetB,
-        network,
+        poolId: targetPool.poolId,
+        assetA: targetPool.assetA,
+        assetB: targetPool.assetB,
+        network: targetNetwork,
       });
-      setWatchedPools([watched, ...watchedPools]);
+      setWatchedPools((prev) =>
+        prev.some((p) => p.id === watched.id) ? prev : [watched, ...prev],
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to watch pool');
+    } finally {
+      pendingWatchKeysRef.current.delete(watchKey);
+      setPendingWatchKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(watchKey);
+        return next;
+      });
     }
   };
 
   const handleUnwatchPool = async (id: string) => {
+    if (pendingUnwatchIdsRef.current.has(id)) return;
+
+    pendingUnwatchIdsRef.current.add(id);
+    setPendingUnwatchIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+
     try {
       await unwatchPool(id);
-      setWatchedPools(watchedPools.filter((p: WatchedPoolItem) => p.id !== id));
+      setWatchedPools((prev) => prev.filter((p: WatchedPoolItem) => p.id !== id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to unwatch pool');
+    } finally {
+      pendingUnwatchIdsRef.current.delete(id);
+      setPendingUnwatchIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -302,7 +342,8 @@ export function LiquidityPoolsTool() {
                   </button>
                   <button
                     onClick={() => handleUnwatchPool(watched.id)}
-                    className="p-2 rounded-md hover:bg-muted transition-colors text-destructive"
+                    disabled={pendingUnwatchIds.has(watched.id)}
+                    className="p-2 rounded-md hover:bg-muted transition-colors text-destructive disabled:opacity-50"
                     title="Remove from watchlist"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -371,7 +412,8 @@ export function LiquidityPoolsTool() {
             </h3>
             <button
               onClick={handleWatchPool}
-              className="p-2 rounded-md hover:bg-muted transition-colors"
+              disabled={pendingWatchKeys.has(`${selectedPool.poolId}:${network}`)}
+              className="p-2 rounded-md hover:bg-muted transition-colors disabled:opacity-50"
               title="Add to watchlist"
             >
               <Star className="h-4 w-4" />
