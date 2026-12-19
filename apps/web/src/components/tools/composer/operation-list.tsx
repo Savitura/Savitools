@@ -33,80 +33,99 @@ export function OperationList({
     return <ComposerEmptyOpsState />;
   }
 
+  const selectedIndex = operations.findIndex((operation) => operation.id === selectedId);
+  const selectedOperation = operations[selectedIndex];
+
   return (
-    <DragDropContext onDragEnd={handleDragEnd}>
-      <Droppable droppableId="operation-list">
-        {(provided) => (
-          <ol
-            ref={provided.innerRef}
-            {...provided.droppableProps}
-            className="flex flex-col gap-2"
-          >
-            {operations.map((op, index) => {
-              const Icon = OP_ICONS[op.type] ?? (() => null);
-              const color = OP_COLORS[op.type] ?? '';
-              const isSelected = op.id === selectedId;
+    <>
+      <p role="status" className="sr-only">
+        {selectedOperation &&
+          `Selected operation ${selectedIndex + 1}: ${selectedOperation.type.replace(/_/g, ' ')}`}
+      </p>
+      <DragDropContext onDragEnd={handleDragEnd}>
+        <Droppable droppableId="operation-list">
+          {(provided) => (
+            <ol
+              ref={provided.innerRef}
+              {...provided.droppableProps}
+              className="flex flex-col gap-2"
+            >
+              {operations.map((op, index) => {
+                const Icon = OP_ICONS[op.type] ?? (() => null);
+                const color = OP_COLORS[op.type] ?? '';
+                const name = `operation ${index + 1}: ${op.type.replace(/_/g, ' ')}`;
+                const isSelected = op.id === selectedId;
 
-              return (
-                <Draggable key={op.id} draggableId={op.id} index={index}>
-                  {(drag, snapshot) => (
-                    <li
-                      ref={drag.innerRef}
-                      {...drag.draggableProps}
-                      style={drag.draggableProps.style as React.CSSProperties}
-                      className={`group flex items-center gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer transition-all select-none
-                        ${snapshot.isDragging ? 'shadow-2xl shadow-black/40 rotate-1 scale-[1.02]' : ''}
-                        ${isSelected
-                          ? `bg-gradient-to-br ${color} ring-1 ring-inset ring-white/10`
-                          : 'bg-card border-border hover:border-border/80 hover:bg-card/80'
-                        }`}
-                      onClick={() => onSelect(op.id)}
-                      id={`op-item-${op.id}`}
-                    >
-                      <span
-                        {...drag.dragHandleProps}
-                        className="cursor-grab text-muted-foreground/40 hover:text-muted-foreground transition-colors"
-                        onClick={(e) => e.stopPropagation()}
+                return (
+                  <Draggable key={op.id} draggableId={op.id} index={index}>
+                    {(drag, snapshot) => (
+                      <li
+                        ref={drag.innerRef}
+                        {...drag.draggableProps}
+                        style={drag.draggableProps.style as React.CSSProperties}
+                        className={`group flex items-center gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer transition-all select-none
+                          ${snapshot.isDragging ? 'shadow-2xl shadow-black/40 rotate-1 scale-[1.02]' : ''}
+                          ${
+                            isSelected
+                              ? `bg-gradient-to-br ${color} ring-1 ring-inset ring-white/10`
+                              : 'bg-card border-border hover:border-border/80 hover:bg-card/80'
+                          }`}
+                        onClick={() => onSelect(op.id)}
+                        id={`op-item-${op.id}`}
                       >
-                        <GripVertical className="h-4 w-4" />
-                      </span>
+                        <span
+                          {...drag.dragHandleProps}
+                          aria-label={`Reorder ${name}`}
+                          className="cursor-grab text-muted-foreground/40 hover:text-muted-foreground transition-colors"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </span>
 
-                      <span className="flex items-center justify-center h-5 w-5 shrink-0 rounded text-[10px] font-bold bg-black/30 text-muted-foreground">
-                        {index + 1}
-                      </span>
+                        <span className="flex items-center justify-center h-5 w-5 shrink-0 rounded text-[10px] font-bold bg-black/30 text-muted-foreground">
+                          {index + 1}
+                        </span>
 
-                      <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium truncate capitalize">
-                          {op.type.replace(/_/g, ' ')}
-                        </p>
-                        {typeof op.fields.destination === 'string' && op.fields.destination && (
-                          <p className="text-[10px] font-mono text-muted-foreground truncate">
-                            {op.fields.destination.slice(0, 20)}…
-                          </p>
-                        )}
-                      </div>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${name}`}
+                          aria-pressed={isSelected}
+                          className="flex-1 min-w-0 text-left rounded focus-visible:outline focus-visible:outline-2"
+                        >
+                          <span className="block text-xs font-medium truncate capitalize">
+                            {op.type.replace(/_/g, ' ')}
+                          </span>
+                          {typeof op.fields.destination === 'string' && op.fields.destination && (
+                            <span className="block text-[10px] font-mono text-muted-foreground truncate">
+                              {op.fields.destination.slice(0, 20)}…
+                            </span>
+                          )}
+                        </button>
 
-                      <button
-                        id={`remove-op-${op.id}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRemove(op.id);
-                        }}
-                        className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-destructive/70 hover:text-destructive"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  )}
-                </Draggable>
-              );
-            })}
-            {provided.placeholder}
-          </ol>
-        )}
-      </Droppable>
-    </DragDropContext>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${name}`}
+                          id={`remove-op-${op.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemove(op.id);
+                          }}
+                          className="ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-destructive/70 hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    )}
+                  </Draggable>
+                );
+              })}
+              {provided.placeholder}
+            </ol>
+          )}
+        </Droppable>
+      </DragDropContext>
+    </>
   );
 }

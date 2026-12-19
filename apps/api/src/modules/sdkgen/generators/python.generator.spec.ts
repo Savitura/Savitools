@@ -74,13 +74,82 @@ describe('PythonGenerator', () => {
     expect(output).toContain(String.raw`json={"note": "a\'b\\\\c<tag>", "count": 0}`);
   });
 
-  it('emits typed dicts with sanitized Python field names', () => {
+  it('preserves the original property names in emitted typed dicts', () => {
     const output = generator.generate({ spec });
 
-    expect(output).toContain('class GetItemsIdResponse(TypedDict, total=False):');
-    expect(output).toContain('id: str');
-    expect(output).toContain('user_id: str');
-    expect(output).toContain('field_2fa: bool');
+    expect(output).toContain(
+      'GetItemsIdResponse = TypedDict("GetItemsIdResponse", {"id": str, "user-id": str, "2fa": bool}, total=False)',
+    );
+    expect(output).not.toContain('user_id');
+    expect(output).not.toContain('field_2fa');
+  });
+
+  it('keeps the class syntax when every key is a valid identifier', () => {
+    const output = generator.generate({
+      spec: {
+        paths: {
+          '/x': {
+            get: {
+              responses: {
+                '200': {
+                  content: {
+                    'application/json': {
+                      schema: {
+                        type: 'object',
+                        properties: { id: { type: 'string' } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(output).toContain('class GetXResponse(TypedDict, total=False):\n    id: str');
+  });
+
+  it('preserves requiredness, splitting required and optional keys', () => {
+    const output = generator.generate({
+      spec: {
+        paths: {
+          '/x': {
+            get: {
+              responses: {
+                '200': {
+                  content: {
+                    'application/json': {
+                      schema: {
+                        type: 'object',
+                        required: ['request-id', 'status'],
+                        properties: {
+                          'request-id': { type: 'string' },
+                          status: { type: 'string' },
+                          'next-page': { type: 'string' },
+                          class: { type: 'string' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(output).toContain(
+      '_GetXResponseRequired = TypedDict("_GetXResponseRequired", {"request-id": str, "status": str})',
+    );
+    expect(output).toContain(
+      '_GetXResponseOptional = TypedDict("_GetXResponseOptional", {"next-page": str, "class": str}, total=False)',
+    );
+    expect(output).toContain(
+      'class GetXResponse(_GetXResponseRequired, _GetXResponseOptional):',
+    );
   });
 
   it('emits JSON bodies only for POST, PUT and PATCH', () => {

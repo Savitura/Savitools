@@ -191,7 +191,7 @@ export function OrderbookTool() {
   });
 
   const [orderbook, setOrderbook] = useState<OrderbookResult | null>(null);
-  const [history, setHistory] = useState<MidPriceSnapshot[]>([]);
+  const [history, setHistory] = useState<MidPriceSnapshot[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
@@ -199,7 +199,10 @@ export function OrderbookTool() {
   const sellingParam = useMemo(() => assetToParam(selling), [selling]);
   const buyingParam = useMemo(() => assetToParam(buying), [buying]);
 
-  const requestId = useRef(0);
+  const bookRequestId = useRef(0);
+  const historyRequestId = useRef(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const router = useRouter();
 
   // ── Trade tape (Savitura/Savitools#212) ────────────────────────────────
@@ -365,34 +368,56 @@ export function OrderbookTool() {
     router.push('/inspector');
   };
 
-  const fetchData = useCallback(async () => {
-    const thisRequest = ++requestId.current;
+  const fetchBook = useCallback(async () => {
+    const request = ++bookRequestId.current;
     setLoading(true);
     setError('');
 
     try {
-      const [orderbookRes, historyRes] = await Promise.all([
-        getOrderbook(sellingParam, buyingParam, network),
-        getOrderbookHistory(sellingParam, buyingParam, network),
-      ]);
-
-      if (thisRequest !== requestId.current) return;
-
-      setOrderbook(orderbookRes);
-      setHistory(historyRes);
+      const result = await getOrderbook(sellingParam, buyingParam, network);
+      if (request !== bookRequestId.current) return;
+      setOrderbook(result);
       setLastUpdated(Date.now());
-    } catch (err: any) {
-      if (thisRequest !== requestId.current) return;
-      setError(err.message ?? 'Failed to load order book');
+    } catch (err) {
+      if (request !== bookRequestId.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to load order book');
     } finally {
-      if (thisRequest === requestId.current) setLoading(false);
+      if (request === bookRequestId.current) setLoading(false);
     }
   }, [sellingParam, buyingParam, network]);
 
+  const fetchHistory = useCallback(async () => {
+    const request = ++historyRequestId.current;
+    setHistoryLoading(true);
+    setHistoryError('');
+
+    try {
+      const result = await getOrderbookHistory(sellingParam, buyingParam, network);
+      if (request === historyRequestId.current) setHistory(result);
+    } catch (err) {
+      if (request !== historyRequestId.current) return;
+      setHistoryError(err instanceof Error ? err.message : 'Failed to load history');
+    } finally {
+      if (request === historyRequestId.current) setHistoryLoading(false);
+    }
+  }, [sellingParam, buyingParam, network]);
+
+  const fetchData = useCallback(() => {
+    void fetchBook();
+    void fetchHistory();
+  }, [fetchBook, fetchHistory]);
+
   useEffect(() => {
+    setOrderbook(null);
+    setHistory(null);
+    setLastUpdated(null);
     fetchData();
     const interval = setInterval(fetchData, REFRESH_INTERVAL_MS);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      bookRequestId.current++;
+      historyRequestId.current++;
+    };
   }, [fetchData]);
 
   const handleSwap = () => {
@@ -417,7 +442,7 @@ export function OrderbookTool() {
 
   const sparklineData = useMemo(
     () =>
-      history.map((h) => ({
+      (history ?? []).map((h) => ({
         time: new Date(h.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         midPrice: Number(h.midPrice),
       })),
@@ -467,10 +492,10 @@ export function OrderbookTool() {
         <button
           type="button"
           onClick={fetchData}
-          disabled={loading}
+          disabled={loading || historyLoading}
           className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md border border-border bg-background hover:bg-muted disabled:opacity-40 transition-colors"
         >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          {loading || historyLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
           Refresh
         </button>
         {lastUpdated && (
@@ -480,7 +505,14 @@ export function OrderbookTool() {
         )}
       </div>
 
-      {error && <ErrorState title="Failed to load order book" message={error} onRetry={fetchData} />}
+      {error && (
+        <ErrorState
+          title="Failed to load order book"
+          message={error}
+          onRetry={fetchBook}
+          retryLabel="Retry order book"
+        />
+      )}
 
       {!error && loading && !orderbook && <LoadingState label="Loading order book…" />}
 
@@ -503,39 +535,6 @@ export function OrderbookTool() {
             <div>
               <p className="text-xs text-muted-foreground mb-1">Liquidity</p>
               <LiquidityBadge score={orderbook.liquidityScore} />
-            </div>
-          </div>
-
-          {/* Mid-price sparkline */}
-          <div className="rounded-xl border border-border bg-card p-4">
-            <h3 className="text-sm font-semibold mb-2">Mid-price (last 60m)</h3>
-            <div className="h-20 w-full">
-              {sparklineData.length > 1 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={sparklineData} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
-                    <RechartsTooltip
-                      contentStyle={{
-                        borderRadius: '8px',
-                        border: '1px solid hsl(var(--border))',
-                        backgroundColor: 'hsl(var(--background))',
-                        fontSize: '11px',
-                      }}
-                      labelStyle={{ color: 'hsl(var(--muted-foreground))' }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="midPrice"
-                      stroke="hsl(var(--primary))"
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-                  Collecting history data…
-                </div>
-              )}
             </div>
           </div>
 
@@ -624,6 +623,49 @@ export function OrderbookTool() {
             </div>
           </div>
         </>
+      )}
+
+      {historyError && (
+        <ErrorState
+          title="Failed to load history"
+          message={historyError}
+          onRetry={fetchHistory}
+          retryLabel="Retry history"
+        />
+      )}
+      {!historyError && historyLoading && !history && <LoadingState label="Loading history…" />}
+      {history && (
+        <div className="rounded-xl border border-border bg-card p-4">
+          <h3 className="text-sm font-semibold mb-2">Mid-price (last 60m)</h3>
+          <div className="h-20 w-full">
+            {sparklineData.length > 1 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={sparklineData} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
+                  <RechartsTooltip
+                    contentStyle={{
+                      borderRadius: '8px',
+                      border: '1px solid hsl(var(--border))',
+                      backgroundColor: 'hsl(var(--background))',
+                      fontSize: '11px',
+                    }}
+                    labelStyle={{ color: 'hsl(var(--muted-foreground))' }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="midPrice"
+                    stroke="hsl(var(--primary))"
+                    strokeWidth={2}
+                    dot={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+                Collecting history data…
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* ── Fill estimate (Savitura/Savitools#213) ─────────────────────── */}

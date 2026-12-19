@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -31,7 +31,21 @@ interface ValidationResult {
 
 export default function StellarTomlPage() {
   const [content, setContent] = useState('');
-  const [formattedContent, setFormattedContent] = useState('');
+  const draftRevision = useRef(0);
+  const [pendingOutput, setPendingOutput] = useState<{ text: string; label: string } | null>(null);
+
+  const updateDraft = (text: string) => {
+    draftRevision.current++;
+    setContent(text);
+  };
+
+  const receiveOutput = (revision: number, text: string, label: string) => {
+    if (revision === draftRevision.current) {
+      updateDraft(text);
+    } else {
+      setPendingOutput({ text, label });
+    }
+  };
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +79,9 @@ export default function StellarTomlPage() {
   };
 
   const handleFormat = async () => {
+    if (loading) return;
+    const revision = draftRevision.current;
+    setPendingOutput(null);
     setLoading(true);
     setError(null);
 
@@ -77,8 +94,7 @@ export default function StellarTomlPage() {
           indentSize
         })
       });
-      setFormattedContent(result.formatted);
-      setContent(result.formatted);
+      receiveOutput(revision, result.formatted, 'formatted text');
     } catch (err: any) {
       setError(err instanceof Error ? err.message : 'Formatting failed');
     } finally {
@@ -87,12 +103,15 @@ export default function StellarTomlPage() {
   };
 
   const handleLoadTemplate = async (type: 'minimal' | 'anchor' | 'issuer' | 'validator') => {
+    if (loading) return;
+    const revision = draftRevision.current;
+    setPendingOutput(null);
     setLoading(true);
     setError(null);
 
     try {
       const result = await apiFetch<any>(`/stellar-toml/template?type=${type}`);
-      setContent(result.template);
+      receiveOutput(revision, result.template, 'template');
     } catch (err: any) {
       setError(err instanceof Error ? err.message : 'Failed to load template');
     } finally {
@@ -118,7 +137,7 @@ export default function StellarTomlPage() {
       const reader = new FileReader();
       reader.onload = (e) => {
         const text = e.target?.result as string;
-        setContent(text);
+        updateDraft(text);
       };
       reader.readAsText(file);
     }
@@ -155,6 +174,24 @@ export default function StellarTomlPage() {
           </p>
         </div>
       </div>
+
+      {pendingOutput && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status">Your draft changed while the request was pending.</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              updateDraft(pendingOutput.text);
+              setPendingOutput(null);
+            }}
+          >
+            Apply {pendingOutput.label}
+          </Button>
+          <Button variant="ghost" onClick={() => setPendingOutput(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       <Tabs defaultValue="editor" className="space-y-4">
         <TabsList>
@@ -245,7 +282,7 @@ export default function StellarTomlPage() {
                 <Label>Content</Label>
                 <Textarea
                   value={content}
-                  onChange={(e) => setContent(e.target.value)}
+                  onChange={(e) => updateDraft(e.target.value)}
                   placeholder="Paste or type your stellar.toml content here..."
                   className="font-mono text-sm min-h-[400px]"
                 />

@@ -8,6 +8,7 @@ import 'prismjs/components/prism-go';
 import 'prismjs/components/prism-bash';
 import 'prismjs/components/prism-typescript';
 import { Copy, Check } from 'lucide-react';
+import { highlightCodeElement } from '@/lib/prism-highlight';
 
 interface SdkCodeBlockProps {
   code: string;
@@ -16,9 +17,10 @@ interface SdkCodeBlockProps {
 
 export const SdkCodeBlock = ({ code, language }: SdkCodeBlockProps) => {
   const [copied, setCopied] = React.useState(false);
+  const codeRef = React.useRef<HTMLElement>(null);
 
   React.useEffect(() => {
-    Prism.highlightAll();
+    highlightCodeElement(Prism, codeRef.current);
   }, [code, language]);
 
   const handleCopy = () => {
@@ -55,7 +57,11 @@ export const SdkCodeBlock = ({ code, language }: SdkCodeBlockProps) => {
         </button>
       </div>
       <pre className="!m-0 !p-6 text-sm overflow-auto max-h-[400px]">
-        <code className={`language-${getPrismLanguage(language)}`}>
+        <code
+          key={`${language}:${code}`}
+          ref={codeRef}
+          className={`language-${getPrismLanguage(language)}`}
+        >
           {code}
         </code>
       </pre>

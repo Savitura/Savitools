@@ -18,6 +18,7 @@ import {
   Save,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { runSingleFlight, type InFlightGuard } from '@/lib/single-flight';
 import {
   apiErrorMessage,
   fetchWebhookTemplates,
@@ -161,6 +162,9 @@ export function WebhookTester() {
   const [templateDescInput, setTemplateDescInput] = useState('');
   const [templateSavedMsg, setTemplateSavedMsg] = useState(false);
   const templateNameInputRef = useRef<HTMLInputElement>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [saveTemplateError, setSaveTemplateError] = useState<string | null>(null);
+  const savingTemplateGuard = useRef<InFlightGuard>({ current: false });
 
   const [eventDropdownOpen, setEventDropdownOpen] = useState(false);
   const [activeTemplateIndex, setActiveTemplateIndex] = useState(0);
@@ -479,27 +483,33 @@ export function WebhookTester() {
 
   const handleSaveTemplate = async () => {
     if (!templateNameInput.trim()) return;
-    try {
-      const parsed = payloadValid ? JSON.parse(payloadEditor) : {};
-      const newTpl: WebhookTemplate = {
-        provider: 'crowdpay',
-        eventType: templateNameInput.trim(),
-        description: templateDescInput.trim() || 'Custom saved template',
-        schema: { payload: 'Custom schema' },
-        samplePayload: parsed,
-      };
-      await saveWebhookTemplate(newTpl);
-      await loadTemplates();
-      setTemplateSavedMsg(true);
-      setTimeout(() => {
-        setTemplateSavedMsg(false);
-        setSaveTemplateModal(false);
-        setTemplateNameInput('');
-        setTemplateDescInput('');
-      }, 1500);
-    } catch (err) {
-      alert(apiErrorMessage(err, 'Failed to save template'));
-    }
+    await runSingleFlight(savingTemplateGuard.current, async () => {
+      setSavingTemplate(true);
+      setSaveTemplateError(null);
+      try {
+        const parsed = payloadValid ? JSON.parse(payloadEditor) : {};
+        const newTpl: WebhookTemplate = {
+          provider: 'crowdpay',
+          eventType: templateNameInput.trim(),
+          description: templateDescInput.trim() || 'Custom saved template',
+          schema: { payload: 'Custom schema' },
+          samplePayload: parsed,
+        };
+        await saveWebhookTemplate(newTpl);
+        await loadTemplates();
+        setTemplateSavedMsg(true);
+        setTimeout(() => {
+          setTemplateSavedMsg(false);
+          setSaveTemplateModal(false);
+          setTemplateNameInput('');
+          setTemplateDescInput('');
+        }, 1500);
+      } catch (err) {
+        setSaveTemplateError(apiErrorMessage(err, 'Failed to save template'));
+      } finally {
+        setSavingTemplate(false);
+      }
+    });
   };
 
   const handleReplay = async (historyId: string) => {
@@ -1191,6 +1201,75 @@ export function WebhookTester() {
         </div>
       </div>
 
+      {/* Save Template Modal */}
+      {saveTemplateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-lg border border-border bg-card p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-semibold text-foreground">Save Payload as Template</h3>
+            {templateSavedMsg ? (
+              <div className="p-4 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs text-center font-medium">
+                Template successfully saved!
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                    Event Type / Template Name
+                  </label>
+                  <input
+                    type="text"
+                    value={templateNameInput}
+                    onChange={(e) => setTemplateNameInput(e.target.value)}
+                    placeholder="e.g. custom.stellar.payment"
+                    className="w-full rounded border border-input bg-background px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                    Description
+                  </label>
+                  <input
+                    type="text"
+                    value={templateDescInput}
+                    onChange={(e) => setTemplateDescInput(e.target.value)}
+                    placeholder="Describe what this webhook represents"
+                    className="w-full rounded border border-input bg-background px-3 py-2 text-xs"
+                  />
+                </div>
+                {saveTemplateError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded bg-red-500/15 border border-red-500/30 text-red-400 text-xs"
+                  >
+                    {saveTemplateError} You can edit the fields and try again.
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSaveTemplateError(null);
+                      setSaveTemplateModal(false);
+                    }}
+                    className="rounded border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveTemplate}
+                    disabled={!templateNameInput.trim() || savingTemplate}
+                    aria-busy={savingTemplate}
+                    className="rounded bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    {savingTemplate ? 'Saving…' : 'Save Template'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

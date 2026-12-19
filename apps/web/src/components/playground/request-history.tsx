@@ -11,9 +11,9 @@ interface HistoryEntry {
   timestamp: number;
 }
 
-interface RequestHistoryProps {
-  history: HistoryEntry[];
-  onSelect: (entry: HistoryEntry) => void;
+interface RequestHistoryProps<T extends HistoryEntry = HistoryEntry> {
+  history: T[];
+  onSelect: (entry: T) => void;
   className?: string;
 }
 
@@ -30,7 +30,11 @@ function formatTime(timestamp: number): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-export function RequestHistory({ history, onSelect, className }: RequestHistoryProps) {
+export function RequestHistory<T extends HistoryEntry = HistoryEntry>({
+  history,
+  onSelect,
+  className,
+}: RequestHistoryProps<T>) {
   if (history.length === 0) {
     return null;
   }

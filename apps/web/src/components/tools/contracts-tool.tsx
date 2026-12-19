@@ -396,6 +396,7 @@ export function ContractsTool() {
   const [selectedContract, setSelectedContract] = useState<string | null>(null);
   const [functionName, setFunctionName] = useState('');
   const [invokeArgs, setInvokeArgs] = useState('');
+  const invocationRequestId = useRef(0);
   const [invoking, setInvoking] = useState(false);
   const [invokeResult, setInvokeResult] = useState('');
   const [invokeError, setInvokeError] = useState('');
@@ -447,6 +448,14 @@ export function ContractsTool() {
     }
   };
 
+  const selectContract = (contractId: string | null) => {
+    invocationRequestId.current++;
+    setSelectedContract(contractId);
+    setInvoking(false);
+    setInvokeResult('');
+    setInvokeError('');
+  };
+
   const handleDeploy = async () => {
     if (!wasmFile) return;
 
@@ -475,7 +484,7 @@ export function ContractsTool() {
       const updated = [newContract, ...contracts];
       setContracts(updated);
       saveHistory(updated);
-      setSelectedContract(result.contractId);
+      selectContract(result.contractId);
       setDeployProgress('');
     } catch (err) {
       setDeployError(err instanceof Error ? err.message : 'Deployment failed');
@@ -499,24 +508,21 @@ export function ContractsTool() {
       return;
     }
 
+    const request = ++invocationRequestId.current;
     setInvoking(true);
     setInvokeResult('');
     setInvokeError('');
 
     try {
       const result = await invokeContract(selectedContract, functionName, parsedArgs);
+      if (request !== invocationRequestId.current) return;
       setInvokeResult(JSON.stringify(result, null, 2));
     } catch (err) {
+      if (request !== invocationRequestId.current) return;
       setInvokeError(err instanceof Error ? err.message : 'Invocation failed');
     } finally {
-      setInvoking(false);
+      if (request === invocationRequestId.current) setInvoking(false);
     }
-  };
-
-  const handleGetInfo = async (contractId: string) => {
-    setSelectedContract(contractId);
-    setInvokeResult('');
-    setInvokeError('');
   };
 
   const removeContract = (contractId: string) => {
@@ -524,7 +530,7 @@ export function ContractsTool() {
     setContracts(updated);
     saveHistory(updated);
     if (selectedContract === contractId) {
-      setSelectedContract(null);
+      selectContract(null);
     }
   };
 
@@ -740,7 +746,7 @@ export function ContractsTool() {
                     ? 'border-primary bg-primary/5'
                     : 'border-border hover:border-muted-foreground/50'
                 }`}
-                onClick={() => handleGetInfo(c.contractId)}
+                onClick={() => selectContract(c.contractId)}
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-mono break-all">{c.contractId}</p>
