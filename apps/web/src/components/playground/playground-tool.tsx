@@ -241,34 +241,29 @@ export function PlaygroundTool() {
     setSelectedProvider(p);
   };
 
-  if (!spec && specLoading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <p className="text-sm text-muted-foreground">Loading API specification…</p>
-      </div>
-    );
-  }
-
-  if (specError && !spec) {
-    return (
-      <ToolEmptyState
-        message={`Failed to load the ${selectedProvider === 'fluxa' ? 'Fluxa' : 'CrowdPay'} API specification. ${specError}`}
-        exampleLabel="Retry"
-        onExample={() => void loadSpec(selectedProvider)}
-      />
-    );
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <ApiSelector
-          selected={provider}
+          selected={selectedProvider}
           onSelect={handleProviderChange}
           className="flex-1 min-w-0"
         />
-        <KeyManager provider={provider} className="self-start sm:self-auto" />
+        <KeyManager provider={selectedProvider} className="self-start sm:self-auto" />
       </div>
+
+      {!spec &&
+        (specLoading ? (
+          <p className="py-16 text-center text-sm text-muted-foreground">
+            Loading API specification…
+          </p>
+        ) : specError ? (
+          <ToolEmptyState
+            message={`Failed to load the ${selectedProvider === 'fluxa' ? 'Fluxa' : 'CrowdPay'} API specification. ${specError}`}
+            exampleLabel="Retry"
+            onExample={() => void loadSpec(selectedProvider)}
+          />
+        ) : null)}
 
       {spec && (
         <div className="flex flex-col gap-4 lg:flex-row lg:min-h-[500px]">

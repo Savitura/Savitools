@@ -24,7 +24,7 @@ jest.mock('recharts', () => ({
   ),
   AreaChart: ({ children }: any) => <div>{children}</div>,
   Area: () => null,
-  LineChart: ({ children }: any) => <div>{children}</div>,
+  LineChart: ({ children }: any) => <div data-testid="mid-price-chart">{children}</div>,
   Line: () => null,
   XAxis: () => null,
   YAxis: () => null,
@@ -176,9 +176,14 @@ describe('Simulator and Orderbook Tools (Issue #602)', () => {
       side: 'buy',
     };
 
+    const mockHistory: api.MidPriceSnapshot[] = [
+      { timestamp: 1000, midPrice: '0.1250000' },
+      { timestamp: 2000, midPrice: '0.1255000' },
+    ];
+
     it('loads orderbook depth, mid-price, and trades on mount', async () => {
       (api.getOrderbook as jest.Mock).mockResolvedValue(mockOrderbookResult);
-      (api.getOrderbookHistory as jest.Mock).mockResolvedValue([]);
+      (api.getOrderbookHistory as jest.Mock).mockResolvedValue(mockHistory);
       (api.getTrades as jest.Mock).mockResolvedValue({
         trades: [mockTrade],
         hasMore: false,
@@ -194,12 +199,12 @@ describe('Simulator and Orderbook Tools (Issue #602)', () => {
       });
 
       expect(screen.getByText('0.0010000')).toBeInTheDocument();
-      expect(screen.getByText(/Mid-price \(last 60m\)/i)).toBeInTheDocument();
+      expect(screen.getByTestId('mid-price-chart')).toBeInTheDocument();
     });
 
     it('renders error state when orderbook fetch fails', async () => {
       (api.getOrderbook as jest.Mock).mockRejectedValue(new Error('Failed to reach Horizon node'));
-      (api.getOrderbookHistory as jest.Mock).mockResolvedValue([]);
+      (api.getOrderbookHistory as jest.Mock).mockResolvedValue(mockHistory);
       (api.getTrades as jest.Mock).mockResolvedValue({
         trades: [],
         hasMore: false,
@@ -211,11 +216,43 @@ describe('Simulator and Orderbook Tools (Issue #602)', () => {
       await waitFor(() => {
         expect(screen.getAllByText(/Failed to reach Horizon node/i)[0]).toBeInTheDocument();
       });
+      expect(screen.getByTestId('mid-price-chart')).toBeInTheDocument();
+      jest.mocked(api.getOrderbook).mockResolvedValue(mockOrderbookResult);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry order book' }));
+      expect(await screen.findByText('0.1255000')).toBeInTheDocument();
+      expect(api.getOrderbookHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the order book visible and retries only history', async () => {
+      jest.mocked(api.getOrderbook).mockResolvedValue(mockOrderbookResult);
+      jest.mocked(api.getOrderbookHistory)
+        .mockRejectedValueOnce(new Error('History unavailable'))
+        .mockResolvedValue(mockHistory);
+      jest.mocked(api.getTrades).mockResolvedValue({
+        selling: 'XLM',
+        buying: 'USDC',
+        network: 'testnet',
+        order: 'desc',
+        limit: 20,
+        cursor: null,
+        trades: [],
+        hasMore: false,
+        nextCursor: null,
+        truncated: false,
+        lastUpdated: 0,
+      });
+
+      render(<OrderbookTool />);
+      const retry = await screen.findByRole('button', { name: 'Retry history' });
+      expect(await screen.findByText('0.1255000')).toBeInTheDocument();
+      fireEvent.click(retry);
+      expect(await screen.findByTestId('mid-price-chart')).toBeInTheDocument();
+      expect(api.getOrderbook).toHaveBeenCalledTimes(1);
     });
 
     it('simulates order fill quote', async () => {
       (api.getOrderbook as jest.Mock).mockResolvedValue(mockOrderbookResult);
-      (api.getOrderbookHistory as jest.Mock).mockResolvedValue([]);
+      (api.getOrderbookHistory as jest.Mock).mockResolvedValue(mockHistory);
       (api.getTrades as jest.Mock).mockResolvedValue({
         trades: [],
         hasMore: false,
