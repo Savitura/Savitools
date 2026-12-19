@@ -148,6 +148,27 @@ describe('Composer Subcomponents (Issue #600)', () => {
   });
 
   describe('OperationList', () => {
+    it.each(['{Enter}', ' '])('selects an operation using %s', async (key) => {
+      const user = userEvent.setup();
+      const onSelect = jest.fn();
+      const onReorder = jest.fn();
+      render(
+        <OperationList
+          operations={[{ id: 'payment', type: 'payment', fields: {} }]}
+          selectedId="payment"
+          onSelect={onSelect}
+          onRemove={jest.fn()}
+          onReorder={onReorder}
+        />,
+      );
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Edit operation 1: payment' })).toHaveFocus();
+      await user.keyboard(key);
+      expect(onSelect).toHaveBeenCalledWith('payment');
+      expect(onReorder).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('Selected operation 1: payment');
+    });
+
     it('renders empty state when operations list is empty', () => {
       render(
         <OperationList

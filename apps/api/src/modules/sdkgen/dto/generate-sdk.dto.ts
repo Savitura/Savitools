@@ -2,7 +2,11 @@ import { IsIn, IsOptional, IsString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class GenerateSdkDto {
-  @ApiProperty({ example: 'fluxa', enum: ['fluxa', 'crowdpay'], description: 'API spec to generate SDK from' })
+  @ApiProperty({
+    example: 'fluxa',
+    enum: ['fluxa', 'crowdpay'],
+    description: 'API spec to generate SDK from',
+  })
   @IsIn(['fluxa', 'crowdpay'])
   spec: 'fluxa' | 'crowdpay';
 
@@ -10,7 +14,12 @@ export class GenerateSdkDto {
   @IsString()
   language: string;
 
-  @ApiProperty({ example: 'https://api.example.com', required: false, description: 'Custom API endpoint' })
+  @ApiProperty({
+    example: '/v1/transfers',
+    required: false,
+    description:
+      'One path from the chosen spec, spelled exactly as the spec lists it. Omit it to generate the full SDK. A path the spec does not contain returns 404.',
+  })
   @IsOptional()
   @IsString()
   endpoint?: string;

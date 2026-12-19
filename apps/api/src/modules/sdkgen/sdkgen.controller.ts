@@ -12,6 +12,11 @@ export class SdkgenController {
   @ApiOperation({ summary: 'Generate SDK code' })
   @ApiResponse({ status: 200, description: 'SDK code generated successfully' })
   @ApiResponse({ status: 400, description: 'Invalid SDK generation parameters' })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Unknown spec, unsupported language, or an endpoint that is not a path in the chosen spec',
+  })
   generate(@Body(new ValidationPipe()) dto: GenerateSdkDto) {
     const code = this.sdkgenService.generate(dto);
     return { code };

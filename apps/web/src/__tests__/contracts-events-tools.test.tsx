@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ContractsTool } from '@/components/tools/contracts-tool';
 import { ContractEventsTool } from '@/components/tools/contract-events-tool';
 import * as api from '@/lib/api';
@@ -51,6 +51,29 @@ describe('Contracts and Contract Events Tools (Issue #603)', () => {
       // Enter malformed JSON
       fireEvent.change(argsInput, { target: { value: 'not-valid-json' } });
       expect(screen.getByText(/Invalid JSON/i)).toBeInTheDocument();
+    });
+
+    it.each(['success', 'failure'])('ignores a late invocation %s after switching contracts', async (outcome) => {
+      localStorage.setItem('savitools:contracts:history', JSON.stringify(
+        ['contract-one', 'contract-two'].map((contractId) => ({
+          contractId, wasmHash: 'test', deployedAt: '2026-01-01T00:00:00Z', network: 'testnet',
+        })),
+      ));
+      let finish!: () => void;
+      (api.invokeContract as jest.Mock).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => outcome === 'success' ? resolve('old output') : reject(new Error('old output'));
+      }));
+
+      render(<ContractsTool />);
+      fireEvent.click(screen.getByText('contract-one'));
+      fireEvent.change(screen.getByPlaceholderText('get_status'), { target: { value: 'get_status' } });
+      fireEvent.click(screen.getByRole('button', { name: /^invoke$/i }));
+      expect(api.invokeContract).toHaveBeenCalledWith('contract-one', 'get_status', []);
+      fireEvent.click(screen.getByText('contract-two'));
+      expect(screen.getByRole('button', { name: /^invoke$/i })).toBeEnabled();
+
+      await act(async () => finish());
+      expect(screen.queryByText(/old output/)).not.toBeInTheDocument();
     });
 
     it('diffs two contract ABIs and categorizes breaking and additive changes', () => {

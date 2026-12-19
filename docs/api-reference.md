@@ -1864,8 +1864,10 @@ Fetch and cache an OpenAPI spec for a provider (requires authentication).
 
 **Request:**
 
+`:provider` is one of `fluxa`, `crowdpay` or `custom` (the `ApiKeyProvider` values).
+
 ```bash
-curl http://localhost:3001/api/v1/playground/spec/stripe \
+curl http://localhost:3001/api/v1/playground/spec/fluxa \
   --cookie "access_token=YOUR_ACCESS_TOKEN"
 ```
 
@@ -1873,7 +1875,7 @@ curl http://localhost:3001/api/v1/playground/spec/stripe \
 
 ```json
 {
-  "provider": "stripe",
+  "provider": "fluxa",
   "spec": {...}
 }
 ```
@@ -1896,21 +1898,29 @@ curl -X POST http://localhost:3001/api/v1/playground/proxy \
   -H "Content-Type: application/json" \
   --cookie "access_token=YOUR_ACCESS_TOKEN" \
   -d '{
-    "provider": "stripe",
+    "provider": "fluxa",
     "method": "GET",
-    "path": "/v1/customers",
-    "params": {}
+    "path": "/v1/fx/rates",
+    "query": { "from": "USDC", "to": "XLM" }
   }'
 ```
 
-**Response (200):**
+The body follows `ProxyRequestDto`: `provider` (`fluxa`, `crowdpay` or `custom`), `method`, `path` on the provider's API, and optional `query`, `body` and `headers` objects. This example is a read-only rate lookup; it creates or changes nothing.
+
+**Response (201):**
+
+The proxy answers `201` (the Nest default for `POST`) and reports the provider's own result inside the body:
 
 ```json
 {
-  "statusCode": 200,
-  "body": {...}
+  "status": 200,
+  "headers": { "content-type": "application/json" },
+  "body": {...},
+  "latencyMs": 142
 }
 ```
+
+`status` is the HTTP status the provider returned (a provider `404` still arrives as a proxy `201` with `"status": 404`), and `latencyMs` is the time the provider took to answer.
 
 ---
 
@@ -1925,8 +1935,9 @@ curl -X POST http://localhost:3001/api/v1/playground/keys \
   -H "Content-Type: application/json" \
   --cookie "access_token=YOUR_ACCESS_TOKEN" \
   -d '{
-    "provider": "stripe",
-    "key": "sk_live_..."
+    "provider": "fluxa",
+    "label": "Fluxa Test Key",
+    "apiKey": "YOUR_FLUXA_API_KEY"
   }'
 ```
 
@@ -1935,8 +1946,8 @@ curl -X POST http://localhost:3001/api/v1/playground/keys \
 ```json
 {
   "id": "key-123",
-  "provider": "stripe",
-  "keyMasked": "sk_live_...***"
+  "label": "Fluxa Test Key",
+  "provider": "fluxa"
 }
 ```
 
@@ -1955,16 +1966,18 @@ curl http://localhost:3001/api/v1/playground/keys \
 
 **Response (200):**
 
+The response is an array. `maskedKey` keeps the first 8 and last 4 characters of the stored key.
+
 ```json
-{
-  "keys": [
-    {
-      "id": "key-123",
-      "provider": "stripe",
-      "keyMasked": "sk_live_...***"
-    }
-  ]
-}
+[
+  {
+    "id": "key-123",
+    "label": "Fluxa Test Key",
+    "provider": "fluxa",
+    "maskedKey": "YOUR_FLU..._KEY",
+    "createdAt": "2026-01-15T10:00:00.000Z"
+  }
+]
 ```
 
 ---
@@ -1980,16 +1993,19 @@ curl -X PUT http://localhost:3001/api/v1/playground/keys/key-123 \
   -H "Content-Type: application/json" \
   --cookie "access_token=YOUR_ACCESS_TOKEN" \
   -d '{
-    "key": "sk_live_new..."
+    "apiKey": "YOUR_NEW_FLUXA_API_KEY"
   }'
 ```
+
+Send `label`, `apiKey` or both.
 
 **Response (200):**
 
 ```json
 {
   "id": "key-123",
-  "keyMasked": "sk_live_...***"
+  "label": "Fluxa Test Key",
+  "provider": "fluxa"
 }
 ```
 
@@ -2248,9 +2264,11 @@ curl -X POST http://localhost:3001/api/v1/sdkgen/generate \
   -d '{
     "spec": "fluxa",
     "language": "typescript",
-    "endpoint": "https://api.example.com"
+    "endpoint": "/v1/transfers"
   }'
 ```
+
+`endpoint` is optional. Omit it to generate code for every operation in the spec. When it is set, it must be one of the spec's paths, spelled exactly as the spec lists it (for example `/v1/transfers` in the `fluxa` spec).
 
 **Response (200):**
 
@@ -2259,6 +2277,18 @@ curl -X POST http://localhost:3001/api/v1/sdkgen/generate \
   "code": "// Generated TypeScript SDK\nimport axios from 'axios';\n..."
 }
 ```
+
+**Response (404), unknown endpoint path:**
+
+```json
+{
+  "statusCode": 404,
+  "message": "Endpoint \"/v1/transfer\" is not a path in the fluxa spec. Pass a path exactly as the spec lists it (for example \"/v1/transfers\", \"/v1/transfers/batch\", \"/v1/transfers/batch/{batchId}\", \"/v1/transfers/batch/{batchId}/export\", \"/v1/transfers/{id}\"), or omit endpoint to generate the full SDK.",
+  "error": "Not Found"
+}
+```
+
+The same status is returned for an unknown `spec` or an unsupported `language`.
 
 ---
 

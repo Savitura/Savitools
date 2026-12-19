@@ -118,7 +118,7 @@ export const API_MODULES_ARCHITECTURE: Record<string, ApiModuleArchitecture> = {
   sdkgen: {
     name: 'sdkgen',
     domain: 'SDK Client Code Generation',
-    controllerPrefix: '/api/v1/sdk',
+    controllerPrefix: '/api/v1/sdkgen',
     hasPersistence: false,
     externalProtocols: ['OpenAPI 3.0'],
   },
@@ -267,7 +267,7 @@ export const WEB_TOOLS_ARCHITECTURE: WebToolArchitecture[] = [
     route: '/playground',
     label: 'Playground',
     apiModules: ['playground', 'auth', 'sdkgen'],
-    endpoints: ['/api/v1/playground/proxy', '/api/v1/playground/schema'],
+    endpoints: ['/api/v1/playground/proxy', '/api/v1/playground/spec/:provider'],
     contracts: ['OpenApiContract', 'RouteContract'],
     externalDependencies: ['Swagger/OpenAPI Spec'],
     description:
@@ -378,7 +378,7 @@ export const WEB_TOOLS_ARCHITECTURE: WebToolArchitecture[] = [
     route: '/sdk',
     label: 'SDK Generator',
     apiModules: ['sdkgen', 'playground'],
-    endpoints: ['/api/v1/sdk/generate', '/api/v1/playground/schema'],
+    endpoints: ['/api/v1/sdkgen/generate', '/api/v1/playground/spec/:provider'],
     contracts: ['OpenApiContract', 'RouteContract'],
     externalDependencies: ['OpenAPI 3.0 Codegen'],
     description:

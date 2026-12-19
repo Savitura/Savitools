@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 
@@ -66,12 +66,20 @@ const METHOD_COLORS: Record<string, string> = {
   PATCH: 'bg-purple-500/15 text-purple-400',
 };
 
-export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }: EndpointBrowserProps) {
+export function EndpointBrowser({
+  spec,
+  selectedEndpoint,
+  onSelect,
+  className,
+}: EndpointBrowserProps) {
+  const idPrefix = useId();
   const [search, setSearch] = useState('');
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set());
+  const [collapsedLoneTag, setCollapsedLoneTag] = useState<string | null>(null);
   const grouped = parseSpec(spec);
 
   const allTags = Object.keys(grouped).sort();
+  const groupIds = new Map(allTags.map((tag, index) => [tag, `${idPrefix}-group-${index}`]));
   const filteredTags = allTags.filter((tag) => {
     if (!search) return true;
     return grouped[tag].some(
@@ -81,7 +89,19 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
     );
   });
 
+  const isSingleTag = filteredTags.length === 1;
+
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    setCollapsedLoneTag(null);
+  };
+
   const toggleTag = (tag: string) => {
+    if (isSingleTag) {
+      setCollapsedLoneTag((prev) => (prev === tag ? null : tag));
+      return;
+    }
+
     setExpandedTags((prev) => {
       const next = new Set(prev);
       if (next.has(tag)) next.delete(tag);
@@ -93,12 +113,19 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
   return (
     <div className={cn('flex flex-col', className)}>
       <div className="relative mb-3">
-        <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+        <label className="sr-only" htmlFor={`${idPrefix}-filter`}>
+          Filter endpoints
+        </label>
+        <Search
+          aria-hidden="true"
+          className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+        />
         <input
+          id={`${idPrefix}-filter`}
           type="text"
           placeholder="Filter endpoints…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => handleSearchChange(e.target.value)}
           className="w-full rounded-md border border-input bg-background pl-8 pr-3 py-1.5 text-xs"
         />
       </div>
@@ -109,7 +136,7 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
         )}
 
         {filteredTags.map((tag) => {
-          const isExpanded = expandedTags.has(tag) || filteredTags.length === 1;
+          const isExpanded = isSingleTag ? collapsedLoneTag !== tag : expandedTags.has(tag);
           const endpoints = grouped[tag].filter(
             (ep) =>
               !search ||
@@ -121,6 +148,8 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
             <div key={tag}>
               <button
                 type="button"
+                aria-expanded={isExpanded}
+                aria-controls={groupIds.get(tag)}
                 onClick={() => toggleTag(tag)}
                 className="flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
               >
@@ -133,38 +162,42 @@ export function EndpointBrowser({ spec, selectedEndpoint, onSelect, className }:
                 <span className="ml-auto text-[10px] opacity-60">{endpoints.length}</span>
               </button>
 
-              {isExpanded && (
-                <div className="ml-2 space-y-0.5">
-                  {endpoints.map((ep) => {
-                    const isSelected =
-                      selectedEndpoint?.method === ep.method && selectedEndpoint?.path === ep.path;
+              <div
+                id={groupIds.get(tag)}
+                role="group"
+                aria-label={`${tag} endpoints`}
+                hidden={!isExpanded}
+                className="ml-2 space-y-0.5"
+              >
+                {endpoints.map((ep) => {
+                  const isSelected =
+                    selectedEndpoint?.method === ep.method && selectedEndpoint?.path === ep.path;
 
-                    return (
-                      <button
-                        key={`${ep.method}-${ep.path}`}
-                        type="button"
-                        onClick={() => onSelect(ep)}
+                  return (
+                    <button
+                      key={`${ep.method}-${ep.path}`}
+                      type="button"
+                      onClick={() => onSelect(ep)}
+                      className={cn(
+                        'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors',
+                        isSelected
+                          ? 'bg-primary/10 text-foreground'
+                          : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                      )}
+                    >
+                      <span
                         className={cn(
-                          'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors',
-                          isSelected
-                            ? 'bg-primary/10 text-foreground'
-                            : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                          'inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase shrink-0',
+                          METHOD_COLORS[ep.method] ?? 'bg-gray-500/15 text-gray-400',
                         )}
                       >
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase shrink-0',
-                            METHOD_COLORS[ep.method] ?? 'bg-gray-500/15 text-gray-400',
-                          )}
-                        >
-                          {ep.method.slice(0, 3)}
-                        </span>
-                        <span className="text-[11px] font-mono truncate">{ep.path}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                        {ep.method.slice(0, 3)}
+                      </span>
+                      <span className="text-[11px] font-mono truncate">{ep.path}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           );
         })}

@@ -90,3 +90,20 @@ are removed. It never logs request headers, tokens, or response payloads.
 published and through manual `workflow_dispatch` (choose `all`, `production`, or
 `testnet`). Repository variables named in the table above can point the release
 check at the deployed hostnames; when unset, the documented defaults are used.
+
+### Deadlines
+
+Two timers bound the release check:
+
+| Timer             | Where                                           | Default    | What it limits                      |
+| ----------------- | ----------------------------------------------- | ---------- | ----------------------------------- |
+| Per-probe request | `--timeout-ms` / `PLAYGROUND_SMOKE_TIMEOUT_MS`  | 10 seconds | One `GET /v1/health` request        |
+| Job deadline      | `timeout-minutes` on the `playground-hosts` job | 5 minutes  | The whole job, setup steps included |
+
+The script checks the selected hosts one after another, so the probe step takes
+at most the number of hosts times the per-probe timer: 20 seconds for `all` with
+the default. The job deadline is set well above that plus checkout and
+`setup-node`, and it covers a per-probe timer of up to 60 seconds. If you raise
+`PLAYGROUND_SMOKE_TIMEOUT_MS` further, raise `timeout-minutes` with it so that
+two probes plus setup still fit; otherwise GitHub cancels the job before the
+script can report which host failed.

@@ -6,6 +6,30 @@
   validateArchitectureIntegrity,
 } from '@/lib/architecture-map';
 import { tools } from '@/lib/tools';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+const REPO_ROOT = join(__dirname, '..', '..', '..', '..');
+
+/** Every versioned Nest route, as recorded from the controller decorators. */
+const apiRoutes = new Set(
+  (
+    JSON.parse(
+      readFileSync(join(REPO_ROOT, 'apps/api/src/contracts/api-contract.manifest.json'), 'utf8'),
+    ) as { routes: { method: string; path: string }[] }
+  ).routes.map((route) => `${route.method} ${route.path}`),
+);
+
+/** The `Primary Endpoints` cell of a tool row in docs/architecture-map.md. */
+function documentedEndpoints(toolRoute: string): string[] {
+  const doc = readFileSync(join(REPO_ROOT, 'docs/architecture-map.md'), 'utf8');
+  const row = doc.split('\n').find((line) => line.startsWith(`| \`${toolRoute}\` `));
+  if (!row) throw new Error(`No architecture-map row for ${toolRoute}`);
+  const endpointsCell = row.split('|')[4];
+  return [...endpointsCell.matchAll(/`([A-Z/]+) (\/api\/v1\/[^`]+)`/g)].flatMap(
+    ([, methods, path]) => methods.split('/').map((method) => `${method} ${path}`),
+  );
+}
 
 describe('Architecture Map (Web Tools, API Modules, Shared Contracts)', () => {
   it('maps every registered web tool from tools.ts', () => {
@@ -58,5 +82,37 @@ describe('Architecture Map (Web Tools, API Modules, Shared Contracts)', () => {
   it('detects missing or unmapped modules when integrity check is simulated', () => {
     const sample = { ...API_MODULES_ARCHITECTURE };
     expect(sample).toBeDefined();
+  });
+
+  describe('Playground and SDK rows name the current canonical routes (#768)', () => {
+    it.each(['/playground', '/sdk'])('documents only real API routes for %s', (toolRoute) => {
+      const endpoints = documentedEndpoints(toolRoute);
+      expect(endpoints.length).toBeGreaterThan(0);
+      for (const endpoint of endpoints) {
+        expect(apiRoutes).toContain(endpoint);
+      }
+    });
+
+    it('names the Playground spec and SDK generation routes', () => {
+      expect(documentedEndpoints('/playground')).toEqual([
+        'POST /api/v1/playground/proxy',
+        'GET /api/v1/playground/spec/:provider',
+      ]);
+      expect(documentedEndpoints('/sdk')).toEqual([
+        'POST /api/v1/sdkgen/generate',
+        'GET /api/v1/playground/spec/:provider',
+      ]);
+    });
+
+    it('keeps the typed map in step with the document', () => {
+      for (const toolRoute of ['/playground', '/sdk']) {
+        const documentedPaths = documentedEndpoints(toolRoute).map(
+          (endpoint) => endpoint.split(' ')[1],
+        );
+        expect(getToolArchitecture(toolRoute)?.endpoints).toEqual(documentedPaths);
+      }
+      expect(getApiModuleArchitecture('sdkgen')?.controllerPrefix).toBe('/api/v1/sdkgen');
+      expect(getApiModuleArchitecture('playground')?.controllerPrefix).toBe('/api/v1/playground');
+    });
   });
 });

@@ -24,6 +24,12 @@ jobs:
   playground-hosts:
     name: Playground host health
     runs-on: ubuntu-latest
+    # Job deadline (#780). The probe checks hosts one after another, each bounded
+    # by its own request timer (PLAYGROUND_SMOKE_TIMEOUT_MS, default 10s), so a
+    # normal "all" run needs checkout + setup-node + 2 x 10s. Five minutes leaves
+    # room for slow runners and per-probe timers up to 60s; it only stops a
+    # stuck job. See docs/playground-host-smoke.md.
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 

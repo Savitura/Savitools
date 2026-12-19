@@ -80,8 +80,37 @@ export class SdkgenService {
       throw new NotFoundException(`Language ${dto.language} is not supported`);
     }
 
+    const endpoint = this.resolveEndpoint(dto.spec, rawSpec, dto.endpoint);
     const spec = this.applyConfiguredBaseUrl(dto.spec, rawSpec);
-    return generator.generate({ spec, endpoint: dto.endpoint });
+    return generator.generate({ spec, endpoint });
+  }
+
+  /**
+   * Checks an optional `endpoint` against the spec's paths.
+   *
+   * Omitted (or blank) means the whole spec. Anything else must be one of the
+   * spec's paths, spelled exactly as the spec lists it: an unknown path used to
+   * yield a generator preamble with no operations, which looked like success.
+   */
+  private resolveEndpoint(
+    specName: string,
+    spec: OpenApiSpec,
+    endpoint: string | undefined,
+  ): string | undefined {
+    if (endpoint === undefined || endpoint.trim() === '') return undefined;
+
+    const paths = Object.keys(spec.paths ?? {});
+    if (paths.includes(endpoint)) return endpoint;
+
+    const lower = endpoint.toLowerCase();
+    const similar = paths.filter((p) => p.toLowerCase().includes(lower)).slice(0, 5);
+    const examples = similar.length > 0 ? similar : paths.slice(0, 3);
+    throw new NotFoundException(
+      `Endpoint "${endpoint}" is not a path in the ${specName} spec. ` +
+        `Pass a path exactly as the spec lists it` +
+        (examples.length > 0 ? ` (for example ${examples.map((p) => `"${p}"`).join(', ')})` : '') +
+        ', or omit endpoint to generate the full SDK.',
+    );
   }
 
   private applyConfiguredBaseUrl(specName: string, spec: OpenApiSpec): OpenApiSpec {

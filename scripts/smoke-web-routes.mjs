@@ -35,6 +35,27 @@ export const ALLOWED_REDIRECTS = Object.freeze({});
 
 const POLL_INTERVAL_MS = 250;
 
+/** Upper bound for --timeout-ms: one hour is far beyond any real smoke run. */
+const MAX_TIMEOUT_MS = 3_600_000;
+
+class UsageError extends Error {}
+
+/**
+ * Parses a strictly positive integer option value in [min, max].
+ * `Number()` alone accepts '', '1e3', '0x10' and ' 42 ', so the raw text must be
+ * plain decimal digits before it is converted.
+ */
+function parseIntegerOption(flag, raw, min, max) {
+  if (!/^\d+$/.test(raw)) {
+    throw new UsageError(`${flag} must be a whole number, got "${raw}"`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new UsageError(`${flag} must be between ${min} and ${max}, got ${raw}`);
+  }
+  return value;
+}
+
 function parseArgs(argv) {
   const options = {
     port: undefined,
@@ -42,21 +63,33 @@ function parseArgs(argv) {
     help: false,
   };
 
+  // Every argument is validated before --help is honoured, so a typo next to
+  // --help is reported instead of silently printing the normal usage.
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
-    const next = argv[i + 1];
 
     if (arg === '--help' || arg === '-h') {
       options.help = true;
-    } else if (arg === '--port' || arg === '-p') {
-      if (!next) throw new Error(`${arg} requires a port number`);
-      options.port = Number(next);
-      i++;
-    } else if (arg === '--timeout-ms' || arg === '-t') {
-      if (!next) throw new Error(`${arg} requires a timeout in ms`);
-      options.timeoutMs = Number(next);
-      i++;
+      continue;
     }
+
+    if (arg === '--port' || arg === '-p' || arg === '--timeout-ms' || arg === '-t') {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('-')) {
+        throw new UsageError(`${arg} requires a value`);
+      }
+      i++;
+      if (arg === '--port' || arg === '-p') {
+        options.port = parseIntegerOption(arg, value, 1, 65_535);
+      } else {
+        options.timeoutMs = parseIntegerOption(arg, value, 1, MAX_TIMEOUT_MS);
+      }
+      continue;
+    }
+
+    throw new UsageError(
+      arg.startsWith('-') ? `Unknown option "${arg}"` : `Unexpected argument "${arg}"`,
+    );
   }
 
   return options;
@@ -67,8 +100,8 @@ function printUsage() {
 Usage: node scripts/smoke-web-routes.mjs [options]
 
 Options:
-  -p, --port <number>        Port to bind Next.js server (default: find random free port)
-  -t, --timeout-ms <number>  Total timeout for server startup and smoke test (default: ${DEFAULT_TIMEOUT_MS})
+  -p, --port <number>        Port to bind Next.js server, 1-65535 (default: find random free port)
+  -t, --timeout-ms <number>  Total timeout for server startup and smoke test, 1-${MAX_TIMEOUT_MS} (default: ${DEFAULT_TIMEOUT_MS})
   -h, --help                 Display this help message
 `);
 }
@@ -133,29 +166,50 @@ function loadToolRoutes() {
   return { nonLocalized: allNonLocalized, localized };
 }
 
-async function waitForServerReady(baseUrl, maxWaitMs) {
-  const start = Date.now();
-  while (Date.now() - start < maxWaitMs) {
+/** Raised when the run's overall --timeout-ms deadline expires; names the stage that stalled. */
+export class DeadlineError extends Error {
+  constructor(stage, timeoutMs) {
+    super(`Overall deadline of ${timeoutMs}ms exceeded during ${stage}`);
+    this.stage = stage;
+  }
+}
+
+/** Milliseconds left before the deadline (never negative). */
+function remainingMs(deadline) {
+  return Math.max(0, deadline.at - Date.now());
+}
+
+/** A signal that aborts when the overall deadline is reached. */
+function deadlineSignal(deadline) {
+  return AbortSignal.timeout(Math.max(1, remainingMs(deadline)));
+}
+
+async function waitForServerReady(baseUrl, deadline) {
+  while (remainingMs(deadline) > 0) {
     try {
-      const res = await fetch(`${baseUrl}/`, { redirect: 'follow' });
+      const res = await fetch(`${baseUrl}/`, {
+        redirect: 'follow',
+        signal: deadlineSignal(deadline),
+      });
       if (res.status === 200) {
         return;
       }
     } catch {
-      // Server not ready yet
+      // Server not ready yet (or this probe hit the deadline)
     }
-    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+    await new Promise((r) => setTimeout(r, Math.min(POLL_INTERVAL_MS, remainingMs(deadline))));
   }
-  throw new Error(`Next.js server failed to respond within ${maxWaitMs}ms at ${baseUrl}`);
+  throw new DeadlineError(`server startup (no HTTP 200 from ${baseUrl}/)`, deadline.timeoutMs);
 }
 
-export async function smokeRoute(baseUrl, route, { allowedRedirects = ALLOWED_REDIRECTS } = {}) {
+async function smokeRoute(baseUrl, route, deadline) {
   const targetUrl = `${baseUrl}${route}`;
   const start = Date.now();
 
   try {
     const res = await fetch(targetUrl, {
       redirect: 'follow',
+      signal: deadlineSignal(deadline),
       headers: {
         Accept: 'text/html,application/xhtml+xml',
       },
@@ -229,6 +283,11 @@ export async function smokeRoute(baseUrl, route, { allowedRedirects = ALLOWED_RE
       passed: true,
     };
   } catch (err) {
+    // The request or its body stalled past the overall deadline: stop the run
+    // here rather than recording one failure and moving on to the next route.
+    if (remainingMs(deadline) === 0) {
+      throw new DeadlineError(`route request ${route}`, deadline.timeoutMs);
+    }
     return {
       route,
       status: 0,
@@ -240,61 +299,98 @@ export async function smokeRoute(baseUrl, route, { allowedRedirects = ALLOWED_RE
   }
 }
 
+/**
+ * Starts `next start` in its own process group so the whole tree (npx, next,
+ * its workers) can be stopped together.
+ */
+function startNextServer(port) {
+  return spawn('npx', ['next', 'start', '-p', String(port)], {
+    cwd: WEB_DIR,
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+}
 async function main() {
-  const args = parseArgs(process.argv);
+  let args;
+  try {
+    args = parseArgs(process.argv);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    console.error(`Error: ${error.message}`);
+    console.error('Run "node scripts/smoke-web-routes.mjs --help" for usage.');
+    process.exit(2);
+  }
   if (args.help) {
     printUsage();
     process.exit(0);
   }
 
-  if (!existsSync(NEXT_DIR)) {
-    console.error(
-      `Error: apps/web build artifacts not found at ${NEXT_DIR}. Run "npm run build" first.`,
-    );
-    process.exit(1);
+/** Stops the server's process group and resolves once the leader has exited. */
+function stopServer(serverProcess) {
+  if (serverProcess.exitCode !== null || serverProcess.signalCode !== null) {
+    return Promise.resolve();
   }
-
-  const port = args.port ?? (await getAvailablePort());
-  const baseUrl = `http://127.0.0.1:${port}`;
-
-  console.log(`Starting Next.js production server for route smoke tests on port ${port}...`);
-
-  const serverProcess = spawn('npx', ['next', 'start', '-p', String(port)], {
-    cwd: WEB_DIR,
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  let serverOutput = '';
-  serverProcess.stdout.on('data', (d) => {
-    serverOutput += d.toString();
-  });
-  serverProcess.stderr.on('data', (d) => {
-    serverOutput += d.toString();
-  });
-
-  const cleanup = () => {
-    if (!serverProcess.killed) {
+  const signalGroup = (signal) => {
+    try {
+      process.kill(-serverProcess.pid, signal);
+    } catch {
       try {
-        serverProcess.kill('SIGTERM');
+        serverProcess.kill(signal);
       } catch {}
-      setTimeout(() => {
-        try {
-          serverProcess.kill('SIGKILL');
-        } catch {}
-      }, 500);
     }
   };
+  return new Promise((resolveStop) => {
+    const forceKill = setTimeout(() => signalGroup('SIGKILL'), 2_000);
+    serverProcess.once('exit', () => {
+      clearTimeout(forceKill);
+      // Whatever is left in the group (Next.js workers) goes with the leader.
+      signalGroup('SIGKILL');
+      resolveStop();
+    });
+    signalGroup('SIGTERM');
+  });
+}
 
-  process.on('SIGINT', cleanup);
-  process.on('SIGTERM', cleanup);
-  process.on('exit', cleanup);
+/**
+ * Runs the smoke check. `timeoutMs` bounds everything after the server is
+ * spawned: startup polling, every route request and every response body.
+ * Returns the process exit code; the server is always stopped first.
+ */
+export async function runSmoke({
+  port,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  startServer = startNextServer,
+  routes = loadToolRoutes(),
+}) {
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const deadline = { at: Date.now() + timeoutMs, timeoutMs };
+
+  console.log(
+    `Starting Next.js production server for route smoke tests on port ${port} (overall deadline ${timeoutMs}ms)...`,
+  );
+
+  const serverProcess = startServer(port);
+
+  let serverOutput = '';
+  serverProcess.stdout?.on('data', (d) => {
+    serverOutput += d.toString();
+  });
+  serverProcess.stderr?.on('data', (d) => {
+    serverOutput += d.toString();
+  });
+
+  const onSignal = () => {
+    void stopServer(serverProcess).then(() => process.exit(1));
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
 
   try {
-    await waitForServerReady(baseUrl, 15_000);
+    await waitForServerReady(baseUrl, deadline);
     console.log(`✓ Next.js server ready at ${baseUrl}\n`);
 
-    const { nonLocalized, localized } = loadToolRoutes();
+    const { nonLocalized, localized } = routes;
     const allRoutes = [...nonLocalized, ...localized];
 
     console.log(
@@ -316,7 +412,7 @@ async function main() {
     console.log('-'.repeat(colRoute + colStatus + colDuration + colSize));
 
     for (const route of allRoutes) {
-      const result = await smokeRoute(baseUrl, route);
+      const result = await smokeRoute(baseUrl, route, deadline);
       results.push(result);
 
       const statusStr = result.passed ? `${result.status} OK` : `FAIL (${result.status})`;
@@ -346,20 +442,44 @@ async function main() {
       for (const r of results.filter((r) => !r.passed)) {
         console.error(`  - ${r.route}: ${r.error || `HTTP ${r.status}`}`);
       }
-      process.exit(1);
+      return 1;
     }
 
     console.log('✓ All tool routes verified with HTTP 200 SSR rendering!\n');
-    process.exit(0);
+    return 0;
   } catch (error) {
-    console.error('Smoke test runner error:', error);
+    if (error instanceof DeadlineError) {
+      console.error(`Smoke test runner error: ${error.message}`);
+    } else {
+      console.error('Smoke test runner error:', error);
+    }
     if (serverOutput) {
       console.error('\nServer log output:\n', serverOutput);
     }
-    process.exit(1);
+    return 1;
   } finally {
-    cleanup();
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+    await stopServer(serverProcess);
   }
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+  if (args.help) {
+    printUsage();
+    process.exit(0);
+  }
+
+  if (!existsSync(NEXT_DIR)) {
+    console.error(
+      `Error: apps/web build artifacts not found at ${NEXT_DIR}. Run "npm run build" first.`,
+    );
+    process.exit(1);
+  }
+
+  const port = args.port ?? (await getAvailablePort());
+  process.exit(await runSmoke({ port, timeoutMs: args.timeoutMs }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

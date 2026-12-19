@@ -1,3 +1,4 @@
+import { API_REFERENCE_URL, resolveApiDocsUrl } from '@/lib/api-docs';
 import { toolDocs } from '@/lib/tool-docs';
 import { BookOpen, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
@@ -9,6 +10,8 @@ export const metadata = {
 };
 
 export default function DocsIndexPage() {
+  const apiDocsUrl = resolveApiDocsUrl();
+
   return (
     <>
       <main className="min-h-screen bg-background">
@@ -18,8 +21,8 @@ export default function DocsIndexPage() {
             <h1 className="text-2xl font-semibold">SaviTools Documentation</h1>
           </div>
           <p className="text-muted-foreground text-sm mb-10 max-w-2xl">
-            How-to guides for every SaviTools tool (all fifteen tools): what each one does, what you need
-            to get started, step-by-step usage, and common troubleshooting tips.
+            How-to guides for every SaviTools tool (all fifteen tools): what each one does, what you
+            need to get started, step-by-step usage, and common troubleshooting tips.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -43,9 +46,7 @@ export default function DocsIndexPage() {
                     aria-hidden="true"
                   />
                 </div>
-                <p className="text-[11px] text-muted-foreground/70 mt-3 font-mono">
-                  {tool.href}
-                </p>
+                <p className="text-[11px] text-muted-foreground/70 mt-3 font-mono">{tool.href}</p>
               </Link>
             ))}
           </div>
@@ -53,14 +54,26 @@ export default function DocsIndexPage() {
           <div className="mt-10 rounded-xl border border-border bg-muted/20 p-5">
             <h2 className="text-sm font-semibold mb-2">Need the API reference instead?</h2>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              These guides cover using the tools in the web app. For endpoint-by-endpoint
-              API documentation (request/response examples, parameters, error codes), see the{' '}
-              <Link href="/api/docs" className="text-primary hover:underline">
-                Swagger UI
-              </Link>{' '}
-              or the{' '}
+              These guides cover using the tools in the web app. For endpoint-by-endpoint API
+              documentation (request/response examples, parameters, error codes),{' '}
+              {apiDocsUrl ? (
+                <>
+                  see the{' '}
+                  <a
+                    href={apiDocsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline"
+                  >
+                    Swagger UI
+                  </a>{' '}
+                  or the{' '}
+                </>
+              ) : (
+                'see the '
+              )}
               <a
-                href="https://github.com/Savitura/Savitools/blob/main/docs/api-reference.md"
+                href={API_REFERENCE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-primary hover:underline"

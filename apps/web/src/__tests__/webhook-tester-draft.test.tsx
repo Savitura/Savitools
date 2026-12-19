@@ -4,12 +4,14 @@
  * from history, while a fresh visit still prefills a sample.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { WebhookTester } from '@/components/webhooks/webhook-tester';
 import {
   fetchWebhookHistory,
   fetchWebhookSigningStatus,
   fetchWebhookTemplates,
+  replayWebhook,
   type WebhookHistoryEntry,
   type WebhookTemplate,
 } from '@/lib/api';
@@ -77,6 +79,54 @@ beforeEach(() => {
 });
 
 describe('WebhookTester draft preservation (#752)', () => {
+  it('opens an accessible template dialog with focus management', async () => {
+    const user = userEvent.setup();
+    templatesMock.mockResolvedValue([]);
+
+    render(<WebhookTester />);
+
+    const trigger = screen.getByRole('button', { name: 'Save as Template' });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Save Payload as Template' });
+    const nameInput = screen.getByRole('textbox', { name: 'Event Type / Template Name' });
+    const descriptionInput = screen.getByRole('textbox', { name: 'Description' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(nameInput).toHaveFocus();
+
+    await user.type(nameInput, 'custom.event');
+    await user.tab();
+    expect(descriptionInput).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Save Template' })).toHaveFocus();
+    await user.tab();
+    expect(nameInput).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  it('lets keyboard users inspect webhook history without replaying it', async () => {
+    const user = userEvent.setup();
+    templatesMock.mockResolvedValue([]);
+    historyMock.mockResolvedValue([HISTORY_ENTRY]);
+
+    render(<WebhookTester />);
+
+    const inspectButton = await screen.findByRole('button', { name: 'Inspect history.event webhook' });
+    const replayButton = screen.getByRole('button', { name: 'Replay history.event webhook' });
+    inspectButton.focus();
+    await user.keyboard('{Enter}');
+
+    expect(editor().value).toBe(HISTORY_JSON);
+    expect(inspectButton).toHaveAttribute('aria-pressed', 'true');
+    expect(replayWebhook).not.toHaveBeenCalled();
+    expect(replayButton).toBeInTheDocument();
+  });
+
   it('prefills the first template sample on a fresh visit', async () => {
     templatesMock.mockResolvedValue([TEMPLATE]);
 

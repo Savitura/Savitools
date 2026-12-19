@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { CopyCurlButton } from '@/components/playground/copy-curl-button';
 import { EndpointBrowser } from '@/components/playground/endpoint-browser';
 import { KeyManager } from '@/components/playground/key-manager';
@@ -34,6 +35,169 @@ it('selects an endpoint from the provider specification', () => {
   expect(onSelect).toHaveBeenCalledWith(
     expect.objectContaining({ method: 'GET', path: '/accounts' }),
   );
+});
+
+it('labels endpoint search and announces endpoint group expansion state', async () => {
+  const user = userEvent.setup();
+  render(
+    <EndpointBrowser
+      spec={{
+        paths: {
+          '/accounts': { get: { summary: 'List accounts', tags: ['Accounts'] } },
+          '/payments': { get: { summary: 'List payments', tags: ['Payments'] } },
+        },
+      }}
+      selectedEndpoint={null}
+      onSelect={jest.fn()}
+    />,
+  );
+
+  const filter = screen.getByRole('textbox', { name: 'Filter endpoints' });
+  await user.tab();
+  expect(filter).toHaveFocus();
+
+  const accountsButton = screen.getByRole('button', { name: /Accounts/ });
+  const groupId = accountsButton.getAttribute('aria-controls');
+  expect(groupId).toBeTruthy();
+  const group = document.getElementById(groupId!);
+  expect(group).toHaveAttribute('role', 'group');
+  expect(group).toHaveAttribute('aria-label', 'Accounts endpoints');
+  expect(accountsButton).toHaveAttribute('aria-expanded', 'false');
+
+  await user.tab();
+  expect(accountsButton).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(accountsButton).toHaveAttribute('aria-expanded', 'true');
+  expect(group).not.toHaveAttribute('hidden');
+
+  await user.keyboard('{Enter}');
+  expect(accountsButton).toHaveAttribute('aria-expanded', 'false');
+  expect(group).toHaveAttribute('hidden');
+});
+
+it('auto-opens a single matching tag on fresh search but allows explicit collapse while search is unchanged', () => {
+  render(
+    <EndpointBrowser
+      spec={{
+        paths: {
+          '/accounts': { get: { tags: ['Accounts'], summary: 'List accounts' } },
+          '/payments': { post: { tags: ['Payments'], summary: 'Create payment' } },
+        },
+      }}
+      selectedEndpoint={null}
+      onSelect={jest.fn()}
+    />,
+  );
+
+  const searchInput = screen.getByPlaceholderText(/filter endpoints/i);
+  expect(screen.getByRole('button', { name: /^accounts/i })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  expect(screen.getByRole('button', { name: /^payments/i })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  expect(screen.queryByRole('button', { name: /\/payments/i })).not.toBeInTheDocument();
+
+  // Narrowing to one matching tag auto-opens that lone group.
+  fireEvent.change(searchInput, { target: { value: 'pay' } });
+  const paymentsToggle = screen.getByRole('button', { name: /^payments/i });
+  expect(screen.queryByRole('button', { name: /^accounts/i })).not.toBeInTheDocument();
+  expect(paymentsToggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: /\/payments/i })).toBeInTheDocument();
+
+  // Explicit collapse while the search query is unchanged.
+  fireEvent.click(paymentsToggle);
+  expect(paymentsToggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('button', { name: /\/payments/i })).not.toBeInTheDocument();
+
+  // Explicit re-expand while the search query is unchanged.
+  fireEvent.click(paymentsToggle);
+  expect(paymentsToggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: /\/payments/i })).toBeInTheDocument();
+
+  // Collapse again, then enter a new search still yielding the same lone tag.
+  fireEvent.click(paymentsToggle);
+  expect(paymentsToggle).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.change(searchInput, { target: { value: 'payments' } });
+  expect(screen.getByRole('button', { name: /^payments/i })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: /\/payments/i })).toBeInTheDocument();
+
+  // Collapse again, then clear search and search again without stale collapsed state.
+  fireEvent.click(screen.getByRole('button', { name: /^payments/i }));
+  expect(screen.getByRole('button', { name: /^payments/i })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
+  fireEvent.change(searchInput, { target: { value: '' } });
+  expect(screen.getByRole('button', { name: /^accounts/i })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  expect(screen.getByRole('button', { name: /^payments/i })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
+  fireEvent.change(searchInput, { target: { value: 'pay' } });
+  expect(screen.getByRole('button', { name: /^payments/i })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: /\/payments/i })).toBeInTheDocument();
+
+  // Switching directly from a collapsed lone tag to another lone tag auto-opens it.
+  fireEvent.click(screen.getByRole('button', { name: /^payments/i }));
+  expect(screen.getByRole('button', { name: /^payments/i })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
+  fireEvent.change(searchInput, { target: { value: 'acc' } });
+  expect(screen.getByRole('button', { name: /^accounts/i })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: /\/accounts/i })).toBeInTheDocument();
+});
+
+it('allows collapsing and re-expanding a spec that only has one tag group', () => {
+  render(
+    <EndpointBrowser
+      spec={{
+        paths: {
+          '/accounts': { get: { tags: ['Accounts'], summary: 'List accounts' } },
+        },
+      }}
+      selectedEndpoint={null}
+      onSelect={jest.fn()}
+    />,
+  );
+
+  const accountsToggle = screen.getByRole('button', { name: /^accounts/i });
+  expect(accountsToggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: /\/accounts/i })).toBeInTheDocument();
+
+  fireEvent.click(accountsToggle);
+  expect(accountsToggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('button', { name: /\/accounts/i })).not.toBeInTheDocument();
+
+  fireEvent.click(accountsToggle);
+  expect(accountsToggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: /\/accounts/i })).toBeInTheDocument();
+
+  fireEvent.click(accountsToggle);
+  expect(accountsToggle).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.change(screen.getByPlaceholderText(/filter endpoints/i), { target: { value: 'acc' } });
+  expect(accountsToggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('button', { name: /\/accounts/i })).toBeInTheDocument();
 });
 
 it('copies encoded query parameters and uses a placeholder for authorization', async () => {
