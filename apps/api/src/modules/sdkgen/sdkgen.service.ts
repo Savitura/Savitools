@@ -7,6 +7,7 @@ import {
   CodeGenerator,
   CurlGenerator,
   GoGenerator,
+  JavaScriptGenerator,
   PythonGenerator,
   TypeScriptGenerator,
   OpenApiSpec,
@@ -24,7 +25,7 @@ export class SdkgenService {
   private readonly logger = new Logger(SdkgenService.name);
   private specsCache: Record<string, OpenApiSpec> = {};
   private generators: Record<string, CodeGenerator> = {
-    javascript: new TypeScriptGenerator(),
+    javascript: new JavaScriptGenerator(),
     typescript: new TypeScriptGenerator(),
     python: new PythonGenerator(),
     go: new GoGenerator(),

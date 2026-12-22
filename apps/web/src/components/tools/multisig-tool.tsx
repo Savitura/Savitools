@@ -90,6 +90,10 @@ function validateDraft(
     return { ok: false, error: 'Not a Stellar account id (G…)' };
   }
 
+  if (!value.weight.trim()) {
+    return { ok: false, error: 'Weight is required' };
+  }
+
   const weight = Number(value.weight);
   if (!Number.isInteger(weight) || weight < 0 || weight > limits.maxSignerWeight) {
     return { ok: false, error: `0–${limits.maxSignerWeight}` };

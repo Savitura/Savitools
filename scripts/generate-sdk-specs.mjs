@@ -134,10 +134,14 @@ function sortObjectKeys(obj) {
 
 async function generateFluxaSpec(source) {
   let content;
-  if (source && fs.existsSync(source)) {
-    content = fs.readFileSync(source, 'utf8');
-  } else if (source && (source.startsWith('http://') || source.startsWith('https://'))) {
-    content = await fetchWithFallback([source]);
+  if (source) {
+    if (source.startsWith('http://') || source.startsWith('https://')) {
+      content = await fetchWithFallback([source]);
+    } else if (fs.existsSync(source)) {
+      content = fs.readFileSync(source, 'utf8');
+    } else {
+      throw new Error(`Fluxa source path does not exist: ${source}`);
+    }
   } else {
     content = await fetchWithFallback(FLUXA_UPSTREAM_URLS);
   }
@@ -248,7 +252,10 @@ function generateCrowdPaySpecFromRoutes(routesDir) {
 }
 
 async function generateCrowdPaySpec(source) {
-  if (source && fs.existsSync(source)) {
+  if (source) {
+    if (!fs.existsSync(source)) {
+      throw new Error(`CrowdPay source path does not exist: ${source}`);
+    }
     const stat = fs.statSync(source);
     if (stat.isFile()) {
       return sortObjectKeys(JSON.parse(fs.readFileSync(source, 'utf8')));
@@ -264,6 +271,7 @@ async function generateCrowdPaySpec(source) {
     if (fs.readdirSync(source).some((f) => f.endsWith('.js'))) {
       return generateCrowdPaySpecFromRoutes(source);
     }
+    throw new Error(`CrowdPay source path contains no usable spec or routes: ${source}`);
   }
 
   // Check if a local checkout exists in common paths

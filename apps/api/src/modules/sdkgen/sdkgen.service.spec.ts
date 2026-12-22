@@ -1,6 +1,8 @@
 import * as fs from 'fs';
+import { spawnSync } from 'child_process';
 import { CurlGenerator } from './generators/curl.generator';
 import { GoGenerator } from './generators/go.generator';
+import { JavaScriptGenerator } from './generators/javascript.generator';
 import { PythonGenerator } from './generators/python.generator';
 import { TypeScriptGenerator } from './generators/typescript.generator';
 import { OpenApiSpec } from './generators/types';
@@ -216,6 +218,20 @@ describe('SdkgenService', () => {
     expect(service.generate({ spec: 'fluxa', language, endpoint: '/test' })).toEqual(
       expect.any(String),
     );
+  });
+
+  it('emits real JavaScript (not mislabeled TypeScript) for the javascript option', () => {
+    const service = new SdkgenService();
+    const code = service.generate({ spec: 'fluxa', language: 'javascript', endpoint: '/test' });
+    expect(code).toContain("import axios from 'axios';");
+    expect(code).not.toContain('interface ');
+    expect(code).not.toMatch(/axios\.(get|post|put|patch|delete)</);
+
+    const check = spawnSync(process.execPath, ['--check', '--input-type=module'], {
+      input: code,
+      encoding: 'utf8',
+    });
+    expect(check.status).toBe(0);
   });
 
   it('throws for unknown spec and unsupported language', () => {
