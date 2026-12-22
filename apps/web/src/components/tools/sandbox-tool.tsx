@@ -50,6 +50,8 @@ interface AccountInspectorState {
   account: SandboxAccountDetails | null;
   loading: boolean;
   error: string | null;
+  queriedPublicKey: string | null;
+  queriedNetwork: 'testnet' | 'mainnet' | 'quickstart' | 'custom' | null;
 }
 
 interface PaymentFormState {
@@ -90,6 +92,8 @@ export function SandboxTool() {
     account: null,
     loading: false,
     error: null,
+    queriedPublicKey: null,
+    queriedNetwork: null,
   });
 
   const [payment, setPayment] = useState<PaymentFormState>({
@@ -177,21 +181,69 @@ export function SandboxTool() {
     }
   };
 
+  const inspectorQueryRef = useRef<{
+    key: string | null;
+    network: 'testnet' | 'mainnet' | 'quickstart' | 'custom' | null;
+  }>({ key: null, network: null });
+  const prevNetworkRef = useRef(network);
+  useEffect(() => {
+    if (prevNetworkRef.current !== network) {
+      prevNetworkRef.current = network;
+      inspectorQueryRef.current = { key: null, network: null };
+      setInspector((prev) =>
+        prev.account || prev.error || prev.loading
+          ? {
+              ...prev,
+              account: null,
+              error: null,
+              loading: false,
+              queriedPublicKey: null,
+              queriedNetwork: null,
+            }
+          : prev,
+      );
+    }
+  }, [network]);
+
   const handleInspectAccount = useCallback(
     async (publicKey: string) => {
-      setInspector((prev) => ({ ...prev, publicKey, loading: true, error: null, account: null }));
+      const requestedKey = publicKey;
+      const requestedNetwork = network;
+      inspectorQueryRef.current = { key: requestedKey, network: requestedNetwork };
+      setInspector((prev) => ({
+        ...prev,
+        publicKey: requestedKey,
+        loading: true,
+        error: null,
+        account: null,
+        queriedPublicKey: requestedKey,
+        queriedNetwork: requestedNetwork,
+      }));
       try {
-        const account = await sandboxGetAccount(publicKey, network);
-        setInspector((prev) => ({ ...prev, account, loading: false }));
-        addRecentItem({
-          category: 'sandbox',
-          title: `Account: ${publicKey.slice(0, 8)}…`,
-          subtitle: `${account.balances.length} balance(s)`,
-          href: '/sandbox',
-        });
+        const account = await sandboxGetAccount(requestedKey, requestedNetwork);
+        setInspector((prev) =>
+          prev.queriedPublicKey === requestedKey && prev.queriedNetwork === requestedNetwork
+            ? { ...prev, account, loading: false, error: null }
+            : prev,
+        );
+        if (
+          inspectorQueryRef.current.key === requestedKey &&
+          inspectorQueryRef.current.network === requestedNetwork
+        ) {
+          addRecentItem({
+            category: 'sandbox',
+            title: `Account: ${requestedKey.slice(0, 8)}…`,
+            subtitle: `${account.balances.length} balance(s)`,
+            href: '/sandbox',
+          });
+        }
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to load account';
-        setInspector((prev) => ({ ...prev, error: message, loading: false }));
+        setInspector((prev) =>
+          prev.queriedPublicKey === requestedKey && prev.queriedNetwork === requestedNetwork
+            ? { ...prev, error: message, loading: false, account: null }
+            : prev,
+        );
       }
     },
     [network],
@@ -656,7 +708,18 @@ export function SandboxTool() {
           <input
             type="text"
             value={inspector.publicKey}
-            onChange={(e) => setInspector((prev) => ({ ...prev, publicKey: e.target.value }))}
+            onChange={(e) => {
+              inspectorQueryRef.current = { key: null, network: null };
+              setInspector((prev) => ({
+                ...prev,
+                publicKey: e.target.value,
+                account: null,
+                error: null,
+                loading: false,
+                queriedPublicKey: null,
+                queriedNetwork: null,
+              }));
+            }}
             placeholder="Enter public key"
             className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-mono"
           />
@@ -686,6 +749,20 @@ export function SandboxTool() {
           />
         ) : inspector.account ? (
           <div className="space-y-3">
+            {inspector.queriedPublicKey && (
+              <p className="text-[10px] text-muted-foreground">
+                Showing result for{' '}
+                <span className="font-mono">{shorten(inspector.queriedPublicKey)}</span> on{' '}
+                {inspector.queriedNetwork === 'mainnet'
+                  ? 'mainnet'
+                  : inspector.queriedNetwork === 'quickstart'
+                    ? 'quickstart'
+                    : inspector.queriedNetwork === 'custom'
+                      ? 'custom'
+                      : 'testnet'}
+                .
+              </p>
+            )}
             {/* Sequence Number */}
             <div>
               <span className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 block">

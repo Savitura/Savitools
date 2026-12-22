@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -96,9 +96,20 @@ function StatusBadge({ ok, children }: { ok: boolean; children: React.ReactNode 
 }
 
 interface XdrPreviewState {
+  key: number;
   title: string;
   operation: AssembledAssetOperation;
   composerHref: string;
+  copied: boolean;
+  copyError: string | null;
+}
+
+function updateCopyState(
+  current: XdrPreviewState | null,
+  target: XdrPreviewState,
+  patch: Partial<Pick<XdrPreviewState, 'copied' | 'copyError'>>,
+): XdrPreviewState | null {
+  return current && current.key === target.key ? { ...current, ...patch } : current;
 }
 
 export function AssetControlTool() {
@@ -131,7 +142,7 @@ export function AssetControlTool() {
   });
 
   const [preview, setPreview] = useState<XdrPreviewState | null>(null);
-  const [copied, setCopied] = useState(false);
+  const previewKeyRef = useRef(0);
 
   const canLoad = code.trim().length > 0 && issuer.trim().length > 0;
 
@@ -203,10 +214,18 @@ export function AssetControlTool() {
       setActionError(null);
       try {
         const operation = await build();
-        setPreview({ title, operation, composerHref: compose(operation) });
+        setPreview({
+          key: ++previewKeyRef.current,
+          title,
+          operation,
+          composerHref: compose(operation),
+          copied: false,
+          copyError: null,
+        });
         return true;
       } catch (err: unknown) {
         setActionError({ message: message(err), code: errorCode(err) });
+        return false;
       } finally {
         setBusyAccount(null);
       }
@@ -266,6 +285,7 @@ export function AssetControlTool() {
     try {
       const operation = await buildAccountFlagsXdr(code.trim(), issuer.trim(), flagDraft);
       setPreview({
+        key: ++previewKeyRef.current,
         title: `Set issuer flags (${operation.summary})`,
         operation,
         composerHref: assetControlComposerLink({
@@ -275,6 +295,8 @@ export function AssetControlTool() {
           setFlags: Number(operation.operation.setFlags ?? 0),
           clearFlags: Number(operation.operation.clearFlags ?? 0),
         }),
+        copied: false,
+        copyError: null,
       });
       setEditFlagsOpen(false);
     } catch (err: unknown) {
@@ -288,9 +310,24 @@ export function AssetControlTool() {
 
   const copyXdr = useCallback(() => {
     if (!preview) return;
-    void navigator.clipboard.writeText(preview.operation.xdr);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const target = preview;
+    setPreview((current) => updateCopyState(current, target, { copied: false, copyError: null }));
+    void (async () => {
+      try {
+        if (!navigator.clipboard?.writeText) {
+          throw new Error('Clipboard unavailable');
+        }
+        await navigator.clipboard.writeText(target.operation.xdr);
+        setPreview((current) => updateCopyState(current, target, { copied: true, copyError: null }));
+        setTimeout(() => {
+          setPreview((current) => updateCopyState(current, target, { copied: false }));
+        }, 2000);
+      } catch (err) {
+        setPreview((current) =>
+          updateCopyState(current, target, { copied: false, copyError: message(err) }),
+        );
+      }
+    })();
   }, [preview]);
 
   return (
@@ -734,12 +771,12 @@ export function AssetControlTool() {
                 onClick={copyXdr}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs hover:border-foreground/30 transition-colors"
               >
-                {copied ? (
+                {preview.copied ? (
                   <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                {copied ? 'Copied' : 'Copy XDR'}
+                {preview.copied ? 'Copied' : 'Copy XDR'}
               </button>
               <a
                 href={preview.composerHref}
@@ -749,6 +786,11 @@ export function AssetControlTool() {
                 Open in Composer
               </a>
             </div>
+            {preview.copyError && (
+              <p role="alert" className="mt-2 text-xs text-rose-300">
+                Clipboard copy failed: {preview.copyError}. Copy the XDR manually from the preview.
+              </p>
+            )}
           </div>
         </div>
       )}

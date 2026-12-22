@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SandboxTool } from '@/components/tools/sandbox-tool';
-import { sandboxFund } from '@/lib/api';
+import { sandboxFund, sandboxGetAccount } from '@/lib/api';
 
-jest.mock('@/lib/network-context', () => ({ useNetwork: () => ({ network: 'testnet' }) }));
+let activeNetwork = 'testnet';
+jest.mock('@/lib/network-context', () => ({ useNetwork: () => ({ network: activeNetwork }) }));
 jest.mock('@/components/command-palette', () => ({
   useCommandPalette: () => ({ registerContextActions: jest.fn(() => jest.fn()) }),
   ShortcutBadge: () => null,
@@ -17,6 +18,7 @@ jest.mock('@/lib/api', () => ({
 }));
 
 const fund = sandboxFund as jest.MockedFunction<typeof sandboxFund>;
+const getAccount = sandboxGetAccount as jest.MockedFunction<typeof sandboxGetAccount>;
 
 async function generate() {
   await userEvent.click(screen.getByRole('button', { name: /generate keypair/i }));
@@ -24,7 +26,76 @@ async function generate() {
 }
 
 describe('SandboxTool funding', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    activeNetwork = 'testnet';
+  });
+
+  it('keeps inspector results bound to the queried account', async () => {
+    let resolveA: (value: any) => void = () => {};
+    getAccount.mockImplementation((publicKey: string) => {
+      if (publicKey === 'A') return new Promise((resolve) => { resolveA = resolve; });
+      return Promise.resolve({
+        publicKey: 'B',
+        sequenceNumber: '2',
+        balances: [{ assetType: 'native', balance: '20.0000000' }],
+        signers: [],
+        thresholds: { lowThreshold: 0, medThreshold: 0, highThreshold: 0 },
+        flags: { authRequired: false, authRevocable: false, authImmutable: false },
+      } as any);
+    });
+
+    render(<SandboxTool />);
+    const input = screen.getByPlaceholderText('Enter public key');
+    const lookupButton = () => input.parentElement!.querySelector('button') as HTMLButtonElement;
+    await userEvent.type(input, 'A');
+    await userEvent.click(lookupButton());
+    await userEvent.clear(input);
+    await userEvent.type(input, 'B');
+    await userEvent.click(lookupButton());
+
+    await waitFor(() => expect(screen.getByText('20.0000000')).toBeInTheDocument());
+    expect(screen.getByText(/Showing result for/)).toHaveTextContent('B');
+    resolveA({
+      publicKey: 'A',
+      sequenceNumber: '1',
+      balances: [{ assetType: 'native', balance: '10.0000000' }],
+      signers: [],
+      thresholds: { lowThreshold: 0, medThreshold: 0, highThreshold: 0 },
+      flags: { authRequired: false, authRevocable: false, authImmutable: false },
+    });
+    await waitFor(() => expect(screen.queryByText('10.0000000')).not.toBeInTheDocument());
+    expect(screen.getByText(/Showing result for/)).toHaveTextContent('B');
+  });
+
+  it('clears results when the network changes during a delayed lookup', async () => {
+    let resolveLookup: (value: any) => void = () => {};
+    getAccount.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve;
+        }),
+    );
+
+    const { rerender } = render(<SandboxTool />);
+    const input = screen.getByPlaceholderText('Enter public key');
+    await userEvent.type(input, 'A');
+    await userEvent.click(input.parentElement!.querySelector('button')!);
+
+    activeNetwork = 'quickstart';
+    rerender(<SandboxTool />);
+
+    resolveLookup({
+      publicKey: 'A',
+      sequenceNumber: '1',
+      balances: [{ assetType: 'native', balance: '10.0000000' }],
+      signers: [],
+      thresholds: { lowThreshold: 0, medThreshold: 0, highThreshold: 0 },
+      flags: { authRequired: false, authRevocable: false, authImmutable: false },
+    });
+    await waitFor(() => expect(getAccount).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('10.0000000')).not.toBeInTheDocument();
+  });
 
   it('funds the generated account on testnet and displays the confirmed balance', async () => {
     fund.mockImplementation(async (publicKey) => ({

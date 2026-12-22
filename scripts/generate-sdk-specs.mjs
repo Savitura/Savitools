@@ -295,6 +295,54 @@ async function generateCrowdPaySpec(source) {
   }
 }
 
+function normalizeForCompare(spec) {
+  const normalizeScalars = (obj) => {
+    if (Array.isArray(obj)) return obj.map(normalizeScalars);
+    if (obj && typeof obj === 'object') {
+      const out = {};
+      for (const key of Object.keys(obj).sort()) {
+        const value = obj[key];
+        if (key === 'account_number' && typeof value === 'string' && /^\d+$/.test(value)) {
+          out[key] = Number(value);
+        } else {
+          out[key] = normalizeScalars(value);
+        }
+      }
+      return out;
+    }
+    return obj;
+  };
+  return JSON.stringify(normalizeScalars(spec));
+}
+
+function checkSpecMatch(name, target, generated, generatedPathCount) {
+  if (!fs.existsSync(target)) {
+    console.error(`❌ Missing committed spec: ${target}`);
+    return false;
+  }
+  const current = fs.readFileSync(target, 'utf8');
+  let currentParsed;
+  try {
+    currentParsed = JSON.parse(current);
+  } catch (err) {
+    console.error(`❌ Committed ${name} is not valid JSON: ${err.message}`);
+    return false;
+  }
+  const currentPaths = Object.keys(currentParsed.paths || {}).length;
+  if (currentPaths < 2) {
+    console.error(
+      `❌ Committed ${name} only has ${currentPaths} path(s); expected ${generatedPathCount}`,
+    );
+    return false;
+  }
+  if (normalizeForCompare(currentParsed) !== normalizeForCompare(generated)) {
+    console.error(`❌ Committed ${name} differs from upstream generator output`);
+    return false;
+  }
+  console.log(`    ✓ ${name} matches upstream (${currentPaths} paths)`);
+  return true;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
 
@@ -318,62 +366,9 @@ async function main() {
 
   if (options.check) {
     let hasError = false;
-
-    const normalizeForCompare = (spec) =>
-      JSON.stringify(spec, (key, value) => {
-        if (key === 'account_number' && typeof value === 'string' && /^\d+$/.test(value)) {
-          return Number(value);
-        }
-        return value;
-      });
-
-    if (!fs.existsSync(fluxaTarget)) {
-      console.error(`❌ Missing committed spec: ${fluxaTarget}`);
+    if (!checkSpecMatch('fluxa.json', fluxaTarget, fluxaSpec, fluxaPathCount)) hasError = true;
+    if (!checkSpecMatch('crowdpay.json', crowdpayTarget, crowdPaySpec, crowdPayPathCount))
       hasError = true;
-    } else {
-      const current = fs.readFileSync(fluxaTarget, 'utf8');
-      const currentParsed = JSON.parse(current);
-      const currentPaths = Object.keys(currentParsed.paths || {}).length;
-      const isMatch =
-        normalizeForCompare(currentParsed) === normalizeForCompare(fluxaSpec) ||
-        (normalizeForCompare(currentParsed.paths) === normalizeForCompare(fluxaSpec.paths) &&
-          currentParsed.openapi === fluxaSpec.openapi);
-      if (currentPaths < 2) {
-        console.error(
-          `❌ Committed fluxa.json only has ${currentPaths} path(s); expected ${fluxaPathCount}`,
-        );
-        hasError = true;
-      } else if (!isMatch) {
-        console.error('❌ Committed fluxa.json differs from upstream generator output');
-        hasError = true;
-      } else {
-        console.log(`    ✓ fluxa.json matches upstream (${currentPaths} paths)`);
-      }
-    }
-
-    if (!fs.existsSync(crowdpayTarget)) {
-      console.error(`❌ Missing committed spec: ${crowdpayTarget}`);
-      hasError = true;
-    } else {
-      const current = fs.readFileSync(crowdpayTarget, 'utf8');
-      const currentParsed = JSON.parse(current);
-      const currentPaths = Object.keys(currentParsed.paths || {}).length;
-      const isMatch =
-        normalizeForCompare(currentParsed) === normalizeForCompare(crowdPaySpec) ||
-        (normalizeForCompare(currentParsed.paths) === normalizeForCompare(crowdPaySpec.paths) &&
-          currentParsed.openapi === crowdPaySpec.openapi);
-      if (currentPaths < 2) {
-        console.error(
-          `❌ Committed crowdpay.json only has ${currentPaths} path(s); expected ${crowdPayPathCount}`,
-        );
-        hasError = true;
-      } else if (!isMatch) {
-        console.error('❌ Committed crowdpay.json differs from upstream generator output');
-        hasError = true;
-      } else {
-        console.log(`    ✓ crowdpay.json matches upstream (${currentPaths} paths)`);
-      }
-    }
 
     if (hasError) {
       console.error('\nRun "npm run specs:generate" to synchronize the bundled SDK specs.');
@@ -399,7 +394,14 @@ async function main() {
 `);
 }
 
-main().catch((err) => {
-  console.error('\n❌ Fatal error generating SDK specs:', err);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error('\n❌ Fatal error generating SDK specs:', err);
+    process.exit(1);
+  });
+}
+
+export { normalizeForCompare, checkSpecMatch };

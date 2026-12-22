@@ -59,14 +59,14 @@ function newRow(value: string): ScenarioRow {
 /** Reads one tolerance input, or explains why it cannot be used. */
 function parseScenario(
   raw: string,
-): { ok: true; value: number } | { ok: false; error: string } {
+): { ok: true; value: number } | { ok: false; blank: boolean; error: string } {
   const trimmed = raw.trim();
-  if (!trimmed) return { ok: false, error: 'Enter a tolerance' };
+  if (!trimmed) return { ok: false, blank: true, error: 'Enter a tolerance' };
   const value = Number(trimmed);
-  if (!Number.isFinite(value)) return { ok: false, error: 'Must be a number' };
-  if (value < 0.01) return { ok: false, error: 'Must be at least 0.01%' };
+  if (!Number.isFinite(value)) return { ok: false, blank: false, error: 'Must be a number' };
+  if (value < 0.01) return { ok: false, blank: false, error: 'Must be at least 0.01%' };
   if (value > MAX_SCENARIO_PERCENT) {
-    return { ok: false, error: `Must be at most ${MAX_SCENARIO_PERCENT}%` };
+    return { ok: false, blank: false, error: `Must be at most ${MAX_SCENARIO_PERCENT}%` };
   }
   return { ok: true, value };
 }
@@ -108,20 +108,24 @@ function validate(
   }
 
   const scenarios: number[] = [];
-  state.rows.forEach((row, index) => {
+  let hasInvalidEntered = false;
+  state.rows.forEach((row) => {
     const parsed = parseScenario(row.value);
     if (!parsed.ok) {
-      // Blank trailing rows are the normal state of an unused input, so only a
-      // row the user has partly typed is reported.
-      errors[`scenario-${row.id}`] = parsed.error;
+      if (!parsed.blank) {
+        errors[`scenario-${row.id}`] = parsed.error;
+        hasInvalidEntered = true;
+      }
       return;
     }
     scenarios.push(parsed.value);
   });
 
-  if (state.rows.length < 1) {
+  if (scenarios.length < 1) {
     errors.scenarios = 'Add at least one tolerance to compare';
-  } else if (Object.keys(errors).some((key) => key.startsWith('scenario-'))) {
+  } else if (scenarios.length > MAX_SCENARIOS) {
+    errors.scenarios = `Use at most ${MAX_SCENARIOS} tolerances`;
+  } else if (hasInvalidEntered) {
     errors.scenarios = 'Fix the highlighted tolerances';
   }
 

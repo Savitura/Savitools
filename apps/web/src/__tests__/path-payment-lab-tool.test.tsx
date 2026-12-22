@@ -253,6 +253,31 @@ describe('PathPaymentLabTool', () => {
     expect(screen.getAllByLabelText(/slippage tolerance percent/i)).toHaveLength(before);
   });
 
+  it('ignores a blank added tolerance row and submits only valid tolerances', async () => {
+    render(<PathPaymentLabTool />);
+
+    await userEvent.click(screen.getByRole('button', { name: /add tolerance/i }));
+    await run();
+
+    await waitFor(() => expect(runLabMock).toHaveBeenCalledTimes(1));
+    expect(runLabMock).toHaveBeenCalledWith(
+      expect.objectContaining({ slippageScenarios: [0.1, 0.5, 1, 5] }),
+    );
+    expect(screen.queryByText('Enter a tolerance')).not.toBeInTheDocument();
+  });
+
+  it('requires a valid tolerance when all rows are blank', async () => {
+    render(<PathPaymentLabTool />);
+
+    for (const input of screen.getAllByLabelText(/slippage tolerance percent/i)) {
+      await userEvent.clear(input);
+    }
+    await run();
+
+    expect(runLabMock).not.toHaveBeenCalled();
+    expect(screen.getByText('Add at least one tolerance to compare')).toBeInTheDocument();
+  });
+
   it('treats an emptied move as no move at all', async () => {
     render(<PathPaymentLabTool />);
 
