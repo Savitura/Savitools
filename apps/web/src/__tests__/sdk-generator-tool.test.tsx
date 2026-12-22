@@ -224,3 +224,162 @@ describe.each([
     expect(setupText()).toBe('pip install requests');
   });
 });
+
+describe.each([
+  ['/sdk', SdkGeneratorPage],
+  ['/[locale]/sdk', LocalizedSdkGeneratorPage],
+])('SdkGeneratorPage API Definition radio group (%s, #764)', (_route, Page) => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    apiFetchMock.mockResolvedValue({ code: TYPESCRIPT_CODE });
+  });
+
+  const lastRequestSpec = () => {
+    const lastCall = apiFetchMock.mock.calls[apiFetchMock.mock.calls.length - 1];
+    return JSON.parse(String(lastCall[1]?.body)) as { spec: string; language: string };
+  };
+
+  it('exposes radio group semantics and a single roving tab stop entering at the selected option', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before group</button>
+        <Page />
+      </>,
+    );
+    await screen.findByTestId('sdk-code-block');
+
+    const group = screen.getByRole('radiogroup', { name: 'API Definition' });
+    expect(group).toHaveAttribute('aria-orientation', 'vertical');
+
+    const fluxa = screen.getByRole('radio', { name: 'Fluxa' });
+    const crowdPay = screen.getByRole('radio', { name: 'CrowdPay' });
+    expect(fluxa).toHaveAttribute('type', 'button');
+    expect(crowdPay).toHaveAttribute('type', 'button');
+    expect(fluxa).toBeChecked();
+    expect(crowdPay).not.toBeChecked();
+    expect(fluxa).toHaveAttribute('tabindex', '0');
+    expect(crowdPay).toHaveAttribute('tabindex', '-1');
+
+    // Tab from outside enters once at the selected option, and the next Tab exits the group.
+    await user.click(screen.getByRole('button', { name: 'Before group' }));
+    await user.tab();
+    expect(fluxa).toHaveFocus();
+
+    await user.tab();
+    expect(crowdPay).not.toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'TypeScript' })).toHaveFocus();
+
+    // Selecting CrowdPay moves the sole tab stop to CrowdPay.
+    await user.click(crowdPay);
+    await screen.findByTestId('sdk-code-block');
+    expect(crowdPay).toBeChecked();
+    expect(fluxa).not.toBeChecked();
+    expect(fluxa).toHaveAttribute('tabindex', '-1');
+    expect(crowdPay).toHaveAttribute('tabindex', '0');
+
+    await user.click(screen.getByRole('button', { name: 'Before group' }));
+    await user.tab();
+    expect(crowdPay).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('tab', { name: 'TypeScript' })).toHaveFocus();
+  });
+
+  it('supports ArrowRight, ArrowDown, ArrowLeft, ArrowUp, wrapping, Home, and End with one generation per change', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await screen.findByTestId('sdk-code-block');
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+    expect(lastRequestSpec()).toEqual({ spec: 'fluxa', language: 'typescript' });
+
+    const fluxa = screen.getByRole('radio', { name: 'Fluxa' });
+    const crowdPay = screen.getByRole('radio', { name: 'CrowdPay' });
+
+    await user.tab();
+    expect(fluxa).toHaveFocus();
+
+    // ArrowRight moves forward and generates once for CrowdPay.
+    await user.keyboard('{ArrowRight}');
+    await screen.findByTestId('sdk-code-block');
+    expect(crowdPay).toHaveFocus();
+    expect(crowdPay).toBeChecked();
+    expect(fluxa).not.toBeChecked();
+    expect(crowdPay).toHaveAttribute('tabindex', '0');
+    expect(fluxa).toHaveAttribute('tabindex', '-1');
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    expect(lastRequestSpec()).toEqual({ spec: 'crowdpay', language: 'typescript' });
+
+    // ArrowDown wraps from last option back to first and generates once for Fluxa.
+    await user.keyboard('{ArrowDown}');
+    await screen.findByTestId('sdk-code-block');
+    expect(fluxa).toHaveFocus();
+    expect(fluxa).toBeChecked();
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+    expect(lastRequestSpec()).toEqual({ spec: 'fluxa', language: 'typescript' });
+
+    // ArrowLeft wraps from first option back to last and generates once for CrowdPay.
+    await user.keyboard('{ArrowLeft}');
+    await screen.findByTestId('sdk-code-block');
+    expect(crowdPay).toHaveFocus();
+    expect(crowdPay).toBeChecked();
+    expect(apiFetchMock).toHaveBeenCalledTimes(4);
+    expect(lastRequestSpec()).toEqual({ spec: 'crowdpay', language: 'typescript' });
+
+    // ArrowUp moves backward to Fluxa and generates once.
+    await user.keyboard('{ArrowUp}');
+    await screen.findByTestId('sdk-code-block');
+    expect(fluxa).toHaveFocus();
+    expect(fluxa).toBeChecked();
+    expect(apiFetchMock).toHaveBeenCalledTimes(5);
+    expect(lastRequestSpec()).toEqual({ spec: 'fluxa', language: 'typescript' });
+
+    // End selects the last option; pressing End again does not trigger a duplicate request.
+    await user.keyboard('{End}');
+    await screen.findByTestId('sdk-code-block');
+    expect(crowdPay).toHaveFocus();
+    expect(crowdPay).toBeChecked();
+    expect(apiFetchMock).toHaveBeenCalledTimes(6);
+    expect(lastRequestSpec()).toEqual({ spec: 'crowdpay', language: 'typescript' });
+
+    await user.keyboard('{End}');
+    expect(crowdPay).toHaveFocus();
+    expect(apiFetchMock).toHaveBeenCalledTimes(6);
+
+    // Home selects the first option; pressing Home again does not trigger a duplicate request.
+    await user.keyboard('{Home}');
+    await screen.findByTestId('sdk-code-block');
+    expect(fluxa).toHaveFocus();
+    expect(fluxa).toBeChecked();
+    expect(apiFetchMock).toHaveBeenCalledTimes(7);
+    expect(lastRequestSpec()).toEqual({ spec: 'fluxa', language: 'typescript' });
+
+    await user.keyboard('{Home}');
+    expect(fluxa).toHaveFocus();
+    expect(apiFetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it('does not trigger duplicate generation when clicked or navigated inside a form', async () => {
+    const user = userEvent.setup();
+    const onSubmit = jest.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Page />
+      </form>,
+    );
+    await screen.findByTestId('sdk-code-block');
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+
+    const crowdPay = screen.getByRole('radio', { name: 'CrowdPay' });
+    await user.click(crowdPay);
+    await screen.findByTestId('sdk-code-block');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    expect(lastRequestSpec()).toEqual({ spec: 'crowdpay', language: 'typescript' });
+
+    await user.keyboard('{ArrowDown}');
+    await screen.findByTestId('sdk-code-block');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+    expect(lastRequestSpec()).toEqual({ spec: 'fluxa', language: 'typescript' });
+  });
+});
