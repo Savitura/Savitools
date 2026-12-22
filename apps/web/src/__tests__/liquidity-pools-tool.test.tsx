@@ -118,6 +118,58 @@ describe('LiquidityPoolsTool', () => {
     );
   });
 
+  it('keeps incomplete drafts editable and validates both fields on submit', async () => {
+    const user = userEvent.setup();
+    render(<LiquidityPoolsTool />);
+
+    const [assetAInput, assetBInput] = screen.getAllByPlaceholderText('CODE:ISSUER');
+    await user.clear(assetAInput);
+    await user.type(assetAInput, 'USDC');
+    await user.clear(assetBInput);
+    await user.type(assetBInput, 'AQUA:');
+
+    expect(assetAInput).toHaveValue('USDC');
+    expect(assetBInput).toHaveValue('AQUA:');
+
+    await user.click(screen.getByRole('button', { name: /search pools/i }));
+
+    expect(await screen.findByText(/Use "XLM" or "CODE:ISSUER"/)).toBeInTheDocument();
+    expect(searchPoolsMock).not.toHaveBeenCalled();
+
+    await user.clear(assetAInput);
+    await user.paste('USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+    await user.clear(assetBInput);
+    await user.paste('AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QDB5QOFNKQ65K2N77V3A4L4X5S7R2M3A');
+    await user.click(screen.getByRole('button', { name: /search pools/i }));
+
+    await waitFor(() => expect(searchPoolsMock).toHaveBeenCalledTimes(1));
+    expect(searchPoolsMock).toHaveBeenCalledWith(
+      'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+      'AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QDB5QOFNKQ65K2N77V3A4L4X5S7R2M3A',
+      'testnet',
+    );
+  });
+
+  it('uses the XLM shortcut to replace a custom draft', async () => {
+    render(<LiquidityPoolsTool />);
+
+    const assetAInput = screen.getAllByPlaceholderText('CODE:ISSUER')[0];
+    fireEvent.change(assetAInput, {
+      target: { value: 'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5' },
+    });
+    await userEvent.click(screen.getAllByRole('button', { name: /xlm \(native\)/i })[0]);
+
+    expect(assetAInput).toHaveValue('XLM');
+    await userEvent.click(screen.getByRole('button', { name: /search pools/i }));
+
+    await waitFor(() => expect(searchPoolsMock).toHaveBeenCalledTimes(1));
+    expect(searchPoolsMock).toHaveBeenCalledWith(
+      'XLM',
+      'USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+      'testnet',
+    );
+  });
+
   it('selects a pool and previews calculated share value', async () => {
     render(<LiquidityPoolsTool />);
 
@@ -202,9 +254,7 @@ describe('LiquidityPoolsTool', () => {
       resolveWatchB = resolve;
     });
 
-    watchPoolMock
-      .mockReturnValueOnce(watchAPromise)
-      .mockReturnValueOnce(watchBPromise);
+    watchPoolMock.mockReturnValueOnce(watchAPromise).mockReturnValueOnce(watchBPromise);
 
     render(<LiquidityPoolsTool />);
 
@@ -298,8 +348,6 @@ describe('LiquidityPoolsTool', () => {
     expect(unwatchPoolMock).toHaveBeenCalledTimes(1);
 
     resolveUnwatch();
-    await waitFor(() =>
-      expect(screen.queryByText('Duplicate Guard Pool')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByText('Duplicate Guard Pool')).not.toBeInTheDocument());
   });
 });
