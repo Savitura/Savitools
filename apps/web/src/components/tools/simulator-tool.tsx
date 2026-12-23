@@ -16,7 +16,7 @@ import {
   type PoolQuoteScenario,
 } from '@/lib/api';
 import { ArrowRight, ExternalLink, Loader2, Droplets, TrendingDown } from 'lucide-react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   SimulatorPathSkeleton,
@@ -237,7 +237,15 @@ function NoResultsState({ direction, onRetry }: { direction: Direction; onRetry:
  */
 function LpQuotePanel({ network }: { network: NetworkChoice }) {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
+  // Preserve locale prefix (e.g. /es) when replacing the URL
+  const simulatorPath = (() => {
+    const segments = pathname.split('/');
+    // segments[0] is '', segments[1] is locale or 'simulator'
+    const maybeLocale = segments[1];
+    return maybeLocale && maybeLocale !== 'simulator' ? `/${maybeLocale}/simulator` : '/simulator';
+  })();
 
   // The shareable link writes `scenario=withdrawal`, but earlier links (and the
   // `?scenario=withdraw` spelling) are still in circulation, so both are read.
@@ -278,7 +286,7 @@ function LpQuotePanel({ network }: { network: NetworkChoice }) {
     params.set('withdrawAmountA', withdrawAmountA);
     const query = params.toString();
     if (window.location.search !== `?${query}`) {
-      router.replace(`/simulator?${query}`, { scroll: false });
+      router.replace(`${simulatorPath}?${query}`, { scroll: false });
     }
   }, [
     amountA,
@@ -290,6 +298,7 @@ function LpQuotePanel({ network }: { network: NetworkChoice }) {
     router,
     scenario,
     shares,
+    simulatorPath,
     withdrawAmountA,
   ]);
 
@@ -407,29 +416,47 @@ function LpQuotePanel({ network }: { network: NetworkChoice }) {
         <div className="space-y-3">
           <label className="text-xs font-medium text-muted-foreground">Pool</label>
           <div className="grid gap-2">
-            <input
-              type="text"
-              value={poolId}
-              onChange={(e) => setPoolId(e.target.value)}
-              placeholder="Pool ID (64-char hex) — optional, overrides asset pair"
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs font-mono placeholder:text-muted-foreground/50"
-            />
+            <div>
+              <label htmlFor="lp-pool-id" className="sr-only">
+                Pool ID (64-char hex, optional — overrides asset pair)
+              </label>
+              <input
+                id="lp-pool-id"
+                type="text"
+                value={poolId}
+                onChange={(e) => setPoolId(e.target.value)}
+                placeholder="Pool ID (64-char hex) — optional, overrides asset pair"
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs font-mono placeholder:text-muted-foreground/50"
+              />
+            </div>
             <div className="flex gap-2 items-center">
-              <input
-                type="text"
-                value={assetA}
-                onChange={(e) => setAssetA(e.target.value)}
-                placeholder="Asset A (XLM or CODE:ISSUER)"
-                className="flex-1 rounded-md border border-border bg-background px-3 py-2 text-xs font-mono placeholder:text-muted-foreground/50"
-              />
-              <span className="text-xs text-muted-foreground font-mono">/</span>
-              <input
-                type="text"
-                value={assetB}
-                onChange={(e) => setAssetB(e.target.value)}
-                placeholder="Asset B (CODE:ISSUER)"
-                className="flex-1 rounded-md border border-border bg-background px-3 py-2 text-xs font-mono placeholder:text-muted-foreground/50"
-              />
+              <div className="flex-1">
+                <label htmlFor="lp-asset-a" className="sr-only">
+                  Asset A (XLM or CODE:ISSUER)
+                </label>
+                <input
+                  id="lp-asset-a"
+                  type="text"
+                  value={assetA}
+                  onChange={(e) => setAssetA(e.target.value)}
+                  placeholder="Asset A (XLM or CODE:ISSUER)"
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs font-mono placeholder:text-muted-foreground/50"
+                />
+              </div>
+              <span className="text-xs text-muted-foreground font-mono" aria-hidden="true">/</span>
+              <div className="flex-1">
+                <label htmlFor="lp-asset-b" className="sr-only">
+                  Asset B (CODE:ISSUER)
+                </label>
+                <input
+                  id="lp-asset-b"
+                  type="text"
+                  value={assetB}
+                  onChange={(e) => setAssetB(e.target.value)}
+                  placeholder="Asset B (CODE:ISSUER)"
+                  className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs font-mono placeholder:text-muted-foreground/50"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -437,16 +464,17 @@ function LpQuotePanel({ network }: { network: NetworkChoice }) {
         {/* Scenario-specific inputs */}
         {scenario === 'deposit' ? (
           <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">
               Deposit amount{' '}
               <span className="font-normal">(provide one side; the other is computed)</span>
-            </label>
+            </p>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <label className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                <label htmlFor="lp-deposit-amount-a" className="text-[10px] text-muted-foreground uppercase tracking-wide">
                   Asset A
                 </label>
                 <input
+                  id="lp-deposit-amount-a"
                   type="text"
                   inputMode="decimal"
                   value={amountA}
@@ -459,10 +487,11 @@ function LpQuotePanel({ network }: { network: NetworkChoice }) {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                <label htmlFor="lp-deposit-amount-b" className="text-[10px] text-muted-foreground uppercase tracking-wide">
                   Asset B
                 </label>
                 <input
+                  id="lp-deposit-amount-b"
                   type="text"
                   inputMode="decimal"
                   value={amountB}
@@ -478,15 +507,16 @@ function LpQuotePanel({ network }: { network: NetworkChoice }) {
           </div>
         ) : (
           <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">
+            <p className="text-xs font-medium text-muted-foreground">
               Withdrawal amount <span className="font-normal">(LP shares or desired A-side)</span>
-            </label>
+            </p>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <label className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                <label htmlFor="lp-withdraw-shares" className="text-[10px] text-muted-foreground uppercase tracking-wide">
                   LP Shares to burn
                 </label>
                 <input
+                  id="lp-withdraw-shares"
                   type="text"
                   inputMode="decimal"
                   value={shares}
@@ -499,10 +529,11 @@ function LpQuotePanel({ network }: { network: NetworkChoice }) {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] text-muted-foreground uppercase tracking-wide">
+                <label htmlFor="lp-withdraw-amount-a" className="text-[10px] text-muted-foreground uppercase tracking-wide">
                   Desired Asset A out
                 </label>
                 <input
+                  id="lp-withdraw-amount-a"
                   type="text"
                   inputMode="decimal"
                   value={withdrawAmountA}
@@ -690,8 +721,15 @@ function LpQuoteResultCard({
 
 export function SimulatorTool() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   useExampleOnboarding('simulate');
+  // Preserve locale prefix (e.g. /es) when replacing the URL
+  const simulatorPath = (() => {
+    const segments = pathname.split('/');
+    const maybeLocale = segments[1];
+    return maybeLocale && maybeLocale !== 'simulator' ? `/${maybeLocale}/simulator` : '/simulator';
+  })();
 
   // ── top-level tab: path payments vs LP pool quotes ─────────────────────
   type SimulatorTab = 'paths' | 'lp';
@@ -781,7 +819,7 @@ export function SimulatorTool() {
     params.delete('example');
     const query = params.toString();
     if (window.location.search !== `?${query}`) {
-      router.replace(`/simulator?${query}`, { scroll: false });
+      router.replace(`${simulatorPath}?${query}`, { scroll: false });
     }
   }, [
     activeTab,
@@ -792,6 +830,7 @@ export function SimulatorTool() {
     dstType,
     network,
     router,
+    simulatorPath,
     srcCode,
     srcIssuer,
     srcType,

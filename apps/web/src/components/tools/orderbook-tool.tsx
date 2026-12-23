@@ -13,7 +13,7 @@ import {
   type OrderQuoteResult,
   type TradeRow,
 } from '@/lib/api';
-import { ArrowLeftRight, Loader2, RefreshCw, ScrollText, Send, ShoppingCart } from 'lucide-react';
+import { AlertCircle, ArrowLeftRight, Loader2, RefreshCw, ScrollText, Send, ShoppingCart } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -212,6 +212,7 @@ export function OrderbookTool() {
   const [tradesHasMore, setTradesHasMore] = useState(false);
   const [tradesLoading, setTradesLoading] = useState(false);
   const [tradesError, setTradesError] = useState('');
+  const [failedTradeId, setFailedTradeId] = useState<string | null>(null);
   const [tapeSide, setTapeSide] = useState<'' | 'buy' | 'sell'>('');
   const [tapeAccount, setTapeAccount] = useState('');
   const [tapeStart, setTapeStart] = useState('');
@@ -349,7 +350,10 @@ export function OrderbookTool() {
 
   const openTradeInInspector = async (trade: TradeRow) => {
     if (!trade.operationId) return;
-    
+
+    // Clear any previous failure for this trade before retrying
+    setFailedTradeId(null);
+
     // Abort any previous in-flight request
     openTradeInInspectorAbortRef.current?.abort();
     const controller = new AbortController();
@@ -369,11 +373,13 @@ export function OrderbookTool() {
           return;
         }
       }
+      // 404 or missing transaction_hash — keep the row in context
+      if (!controller.signal.aborted) setFailedTradeId(trade.id);
     } catch (err) {
       if (controller.signal.aborted) return;
-      // fall through to the plain Inspector page below
+      // Network rejection — keep the row in context
+      setFailedTradeId(trade.id);
     }
-    router.push('/inspector');
   };
 
   const fetchBook = useCallback(async () => {
@@ -944,14 +950,33 @@ export function OrderbookTool() {
                     {trade.tradeType}
                   </span>
                   <span className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => void openTradeInInspector(trade)}
-                      title={`${shortKey(trade.seller)} → ${shortKey(trade.buyer)}`}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-background hover:bg-muted text-[10px] transition-colors"
-                    >
-                      Open
-                    </button>
+                    {failedTradeId === trade.id ? (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-destructive bg-destructive/10">
+                          <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                          <span>Lookup failed</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void openTradeInInspector(trade)}
+                          aria-label={`Retry opening trade ${trade.id} in Inspector`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-background hover:bg-muted text-[10px] transition-colors"
+                        >
+                          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                          Retry
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void openTradeInInspector(trade)}
+                        title={`${shortKey(trade.seller)} → ${shortKey(trade.buyer)}`}
+                        aria-label={`Open trade ${trade.id} in Inspector`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border bg-background hover:bg-muted text-[10px] transition-colors"
+                      >
+                        Open
+                      </button>
+                    )}
                   </span>
                 </div>
               ))}
