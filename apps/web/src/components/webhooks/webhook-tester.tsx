@@ -1,5 +1,6 @@
 'use client';
 
+import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { addRecentItem } from '@/lib/recent-items';
 import { useCommandPalette, ShortcutBadge } from '@/components/command-palette';
@@ -16,6 +17,7 @@ import {
   Plus,
   Trash2,
   Save,
+  Loader2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { runSingleFlight, type InFlightGuard } from '@/lib/single-flight';
@@ -154,7 +156,9 @@ export function WebhookTester() {
 
   const [history, setHistory] = useState<WebhookHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
+  const historyRequestIdRef = useRef(0);
 
   const [saveTemplateModal, setSaveTemplateModal] = useState(false);
   const [templateNameInput, setTemplateNameInput] = useState('');
@@ -204,19 +208,25 @@ export function WebhookTester() {
   }, []);
 
   const loadHistory = useCallback(async () => {
+    const requestId = ++historyRequestIdRef.current;
     setHistoryLoading(true);
+    setHistoryError(null);
     try {
       const data = await fetchWebhookHistory();
+      if (requestId !== historyRequestIdRef.current) return;
       setHistory(data);
       // Functional update keeps this callback stable: depending on `result`
       // re-ran the mount effect (and its template load) on every selection.
       if (data.length > 0) {
         setResult((current) => current ?? data[0]);
       }
-    } catch {
-      // silently fail on history load
+    } catch (err) {
+      if (requestId !== historyRequestIdRef.current) return;
+      setHistoryError(apiErrorMessage(err, 'Failed to load webhook history'));
     } finally {
-      setHistoryLoading(false);
+      if (requestId === historyRequestIdRef.current) {
+        setHistoryLoading(false);
+      }
     }
   }, []);
 
@@ -1109,7 +1119,36 @@ export function WebhookTester() {
         <div className="rounded-lg border border-border bg-card p-5 space-y-4 shadow-sm">
           <h3 className="text-sm font-semibold text-foreground">Webhook History & Replay</h3>
           <div className="space-y-2 max-h-96 overflow-y-auto">
-            {history.length === 0 ? (
+            {historyLoading ? (
+              <div
+                aria-busy="true"
+                className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Loading webhook history...</span>
+              </div>
+            ) : historyError ? (
+              <div
+                role="alert"
+                className="rounded border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400 space-y-2"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-medium text-foreground">Could not load webhook history</p>
+                    <p className="text-red-400/90 break-words">{historyError}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadHistory()}
+                  className="inline-flex items-center gap-1.5 rounded border border-red-500/30 bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted transition-colors"
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  Retry
+                </button>
+              </div>
+            ) : history.length === 0 ? (
               <p className="text-xs text-muted-foreground py-4 text-center">No history available</p>
             ) : (
               history.map((item) => (

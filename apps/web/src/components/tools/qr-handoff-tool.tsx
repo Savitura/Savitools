@@ -191,6 +191,9 @@ export default function QrHandoffTool() {
       return;
     }
 
+    // Drop stale images so old frames never render under new metadata.
+    setFrameImages([]);
+
     Promise.all(
       frames.map((frame) =>
         QRCode.toDataURL(JSON.stringify(frame), {
@@ -204,7 +207,10 @@ export default function QrHandoffTool() {
         if (!cancelled) setFrameImages(images);
       })
       .catch((error: unknown) => {
-        if (!cancelled) setExportError(errorMessage(error));
+        if (!cancelled) {
+          setFrameImages([]);
+          setExportError(errorMessage(error));
+        }
       });
 
     return () => {
@@ -504,7 +510,7 @@ export default function QrHandoffTool() {
             {frames.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center justify-center rounded-lg border border-border bg-white p-4">
-                  {frameImages[frameIndex] ? (
+                  {frameImages[frameIndex] && frameImages.length === frames.length ? (
                     // eslint-disable-next-line @next/next/no-img-element -- QR frames are generated at runtime as data URLs
                     <img
                       src={frameImages[frameIndex]}
@@ -521,7 +527,9 @@ export default function QrHandoffTool() {
                     {animating ? ' · animating' : ' · paused'}
                   </span>
                   <span className="font-mono">
-                    {frames[frameIndex].id} · crc {frames[frameIndex].sum}
+                    {frameImages.length === frames.length
+                      ? `${frames[frameIndex].id} · crc ${frames[frameIndex].sum}`
+                      : 'preparing frames…'}
                   </span>
                 </div>
               </div>

@@ -88,4 +88,20 @@ describe('scripts/generate-sdk-specs.mjs', () => {
     assert.equal(code, 2);
     assert.match(stderr, /Unknown option: --fluxa-source/);
   });
+
+  test('fails explicitly for a nonexistent --fluxa-source path without writing', async () => {
+    const missing = '/tmp/no-such-fluxa-openapi.yaml';
+    const { code, stderr } = await specs(['--fluxa-source', missing, '--dry-run']);
+    assert.notEqual(code, 0);
+    assert.match(stderr, /Fluxa source path does not exist/);
+    assert.doesNotMatch(stderr, /Failed to fetch/);
+  });
+
+  test('fails explicitly for a nonexistent --crowdpay-source path without writing', async () => {
+    const missing = '/tmp/no-such-crowdpay-repo';
+    const { code, stderr } = await specs(['--crowdpay-source', missing, '--dry-run']);
+    assert.notEqual(code, 0);
+    assert.match(stderr, /CrowdPay source path does not exist/);
+    assert.doesNotMatch(stderr, /git clone|Cloning/);
+  });
 });

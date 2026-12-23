@@ -24,6 +24,38 @@ function SdkGeneratorTool() {
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
+  const apiGroupLabelId = React.useId();
+  const apiOptionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const selectedApiIndex = Math.max(0, API_OPTIONS.indexOf(selectedApi));
+
+  const handleApiKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        nextIndex = (index + 1) % API_OPTIONS.length;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        nextIndex = (index - 1 + API_OPTIONS.length) % API_OPTIONS.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = API_OPTIONS.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const nextApi = API_OPTIONS[nextIndex];
+    if (nextApi !== selectedApi) {
+      setSelectedApi(nextApi);
+    }
+    apiOptionRefs.current[nextIndex]?.focus();
+  };
 
   React.useEffect(() => {
     let cancelled = false;
@@ -71,25 +103,42 @@ function SdkGeneratorTool() {
     <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
       <div className="md:col-span-1 space-y-6">
         <div>
-          <h2 className="text-sm uppercase tracking-wider text-muted-foreground font-semibold mb-3">
+          <h2
+            id={apiGroupLabelId}
+            className="text-sm uppercase tracking-wider text-muted-foreground font-semibold mb-3"
+          >
             API Definition
           </h2>
-          <div className="space-y-2" role="radiogroup" aria-label="API Definition">
-            {API_OPTIONS.map((api) => (
-              <button
-                key={api}
-                onClick={() => setSelectedApi(api)}
-                role="radio"
-                aria-checked={selectedApi === api}
-                className={`w-full text-left px-4 py-2 rounded-md transition ${
-                  selectedApi === api
-                    ? 'bg-primary text-primary-foreground font-medium'
-                    : 'bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground'
-                }`}
-              >
-                {api}
-              </button>
-            ))}
+          <div
+            className="space-y-2"
+            role="radiogroup"
+            aria-labelledby={apiGroupLabelId}
+            aria-orientation="vertical"
+          >
+            {API_OPTIONS.map((api, index) => {
+              const isSelected = selectedApi === api;
+              return (
+                <button
+                  key={api}
+                  type="button"
+                  ref={(node) => {
+                    apiOptionRefs.current[index] = node;
+                  }}
+                  onClick={() => setSelectedApi(api)}
+                  onKeyDown={(event) => handleApiKeyDown(event, index)}
+                  role="radio"
+                  aria-checked={isSelected}
+                  tabIndex={index === selectedApiIndex ? 0 : -1}
+                  className={`w-full text-left px-4 py-2 rounded-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                    isSelected
+                      ? 'bg-primary text-primary-foreground font-medium'
+                      : 'bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+                  }`}
+                >
+                  {api}
+                </button>
+              );
+            })}
           </div>
         </div>
 

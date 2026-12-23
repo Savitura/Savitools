@@ -23,9 +23,7 @@ function goFieldName(value: string): string {
   const identifier = value.replace(/[^a-zA-Z0-9_]/g, ' ').trim();
   const pascal = identifier
     .split(/\s+/)
-    .map((part) =>
-      part.length === 0 ? '' : part.charAt(0).toUpperCase() + part.slice(1),
-    )
+    .map((part) => (part.length === 0 ? '' : part.charAt(0).toUpperCase() + part.slice(1)))
     .join('');
   if (pascal.length === 0) return 'Field';
   return /^[0-9]/.test(pascal) ? `Field${pascal}` : pascal;
@@ -36,15 +34,9 @@ export class GoGenerator implements CodeGenerator {
     const { spec } = context;
     const baseUrl = spec.servers?.[0]?.url || 'https://api.example.com';
     const operations = operationsFor(context);
-    const hasQuery = operations.some(
-      (entry) => queryParameters(entry.operation).length > 0,
-    );
-    const hasBody = operations.some((entry) =>
-      hasRequestBody(entry.operation),
-    );
-    const hasResponse = operations.some((entry) =>
-      Boolean(responseSchema(entry.operation, spec)),
-    );
+    const hasQuery = operations.some((entry) => queryParameters(entry.operation).length > 0);
+    const hasBody = operations.some((entry) => hasRequestBody(entry.operation));
+    const hasResponse = operations.some((entry) => Boolean(responseSchema(entry.operation, spec)));
 
     const imports = ['fmt', 'net/http', 'os'];
     if (hasBody) imports.push('bytes');
@@ -77,9 +69,8 @@ export class GoGenerator implements CodeGenerator {
           parameterExample(parameter),
         ]),
       );
-      const resolvedPath = path.replace(
-        /\{([^}]+)\}/g,
-        (_, name: string) => String(values.get(name) ?? `{${name}}`),
+      const resolvedPath = path.replace(/\{([^}]+)\}/g, (_, name: string) =>
+        String(values.get(name) ?? `{${name}}`),
       );
       const query = queryParameters(operation);
       const response = responseSchema(operation, spec);
@@ -105,7 +96,11 @@ export class GoGenerator implements CodeGenerator {
       code += `\t\tif err != nil { panic(err) }\n`;
       if (response) {
         code += `\t\tvar data ${typeName}\n`;
-        code += `\t\tjson.NewDecoder(resp.Body).Decode(&data)\n`;
+        code += `\t\tif err := json.NewDecoder(resp.Body).Decode(&data); err != nil {\n`;
+        code += `\t\t\tresp.Body.Close()\n`;
+        code += `\t\t\tfmt.Fprintf(os.Stderr, "failed to decode response: %v\\n", err)\n`;
+        code += `\t\t\tos.Exit(1)\n`;
+        code += `\t\t}\n`;
         code += `\t\tresp.Body.Close()\n`;
         code += `\t\tfmt.Println(data)\n`;
       } else {
@@ -124,27 +119,17 @@ export class GoGenerator implements CodeGenerator {
     return `bytes.NewBufferString(${goString(JSON.stringify(this.bodyObject(operation, spec)))})`;
   }
 
-  private bodyObject(
-    operation: OpenApiOperation,
-    spec: OpenApiSpec,
-  ): Record<string, unknown> {
+  private bodyObject(operation: OpenApiOperation, spec: OpenApiSpec): Record<string, unknown> {
     const result: Record<string, unknown> = {};
-    for (const [key, schema] of Object.entries(
-      requestProperties(operation, spec),
-    )) {
+    for (const [key, schema] of Object.entries(requestProperties(operation, spec))) {
       result[key] = schemaExample(schema);
     }
     return result;
   }
 
-  private struct(
-    name: string,
-    schema: JsonSchema,
-    spec: OpenApiSpec,
-  ): string {
+  private struct(name: string, schema: JsonSchema, spec: OpenApiSpec): string {
     const fields = Object.entries(schema.properties ?? {}).map(
-      ([key, value]) =>
-        `\t${goFieldName(key)} ${schemaToGo(value, spec)} \`json:"${key}"\``,
+      ([key, value]) => `\t${goFieldName(key)} ${schemaToGo(value, spec)} \`json:"${key}"\``,
     );
     return `type ${name} struct {\n${fields.join('\n')}\n}\n\n`;
   }

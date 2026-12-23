@@ -282,6 +282,32 @@ describe('MultisigTool', () => {
     expect(screen.getByText('0–255')).toBeInTheDocument();
   });
 
+  it('rejects a cleared weight as missing instead of coercing it to zero', async () => {
+    render(<MultisigTool />);
+
+    const [first] = screen.getAllByLabelText(/^weight$/i);
+    setValue(first, '');
+    await simulate();
+
+    expect(simulateMock).not.toHaveBeenCalled();
+    expect(screen.getByText('Weight is required')).toBeInTheDocument();
+  });
+
+  it('accepts an explicit zero weight', async () => {
+    render(<MultisigTool />);
+
+    const [first] = screen.getAllByLabelText(/^weight$/i);
+    setValue(first, '0');
+    await simulate();
+
+    await waitFor(() => expect(simulateMock).toHaveBeenCalled());
+    expect(simulateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        signers: expect.arrayContaining([expect.objectContaining({ key: A, weight: 0 })]),
+      }),
+    );
+  });
+
   it('rejects a duplicated key, because Stellar would count it once', async () => {
     render(<MultisigTool />);
 

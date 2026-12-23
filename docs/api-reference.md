@@ -2256,7 +2256,7 @@ event_type,occurred_at,amount,asset,from,to,transaction_hash,paging_token,watch_
 
 Generate SDK code from a provider spec.
 
-**Request:**
+**Request (filter to one OpenAPI path):**
 
 ```bash
 curl -X POST http://localhost:3001/api/v1/sdkgen/generate \
@@ -2268,7 +2268,20 @@ curl -X POST http://localhost:3001/api/v1/sdkgen/generate \
   }'
 ```
 
-`endpoint` is optional. Omit it to generate code for every operation in the spec. When it is set, it must be one of the spec's paths, spelled exactly as the spec lists it (for example `/v1/transfers` in the `fluxa` spec).
+`endpoint` is an optional OpenAPI path filter matching an exact key in the selected spec's `paths` object (for example `/v1/transfers` in the bundled `fluxa` spec, where `servers[0].url` is `https://api.fluxa.io`). Do not pass a complete URL, server base URL, hostname, origin, or protocol such as `https://api.example.com` or `https://api.fluxa.io`. `operationsFor` looks up `spec.paths[endpoint]` by exact key, and any value that is not a key in `spec.paths` returns `404`.
+
+**Request (omit `endpoint` to generate the full SDK):**
+
+```bash
+curl -X POST http://localhost:3001/api/v1/sdkgen/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "spec": "fluxa",
+    "language": "typescript"
+  }'
+```
+
+Omitting `endpoint` disables the path filter and generates code for every operation in the spec. A blank or whitespace-only string (`""`) is also treated as no filter by `SdkgenService.resolveEndpoint`. `null` is not treated as omission (do not send `"endpoint": null`).
 
 **Response (200):**
 

@@ -636,15 +636,16 @@ export const toolDocs: ToolDocs[] = [
       'Generate copy-paste client code (TypeScript, Python, Go, cURL) from Fluxa/CrowdPay endpoints.',
     overview: [
       'The SDK Generator produces ready-to-paste client code for the Fluxa and CrowdPay APIs in four languages: TypeScript, Python, Go, and cURL.',
-      'Pick a spec and a language; the generator returns a full working snippet with install instructions.',
+      'Pick a spec and a language; the generator returns a full working snippet with install instructions and guidance on supplying your API key from the environment.',
     ],
     prerequisites: [
-      'The API server running (generation is server-side).',
-      'An API key for the chosen provider when you actually use the generated code.',
+      'The SaviTools API server reachable from your browser — either the hosted instance or a local copy.',
+      'A Fluxa or CrowdPay API key when you actually run the generated code (not needed to generate it).',
     ],
     setup: [
       'Open the SDK Generator from the home page or go directly to /sdk.',
-      'Ensure the API server is reachable on port 3001 (the generator calls /api/v1/sdkgen/generate).',
+      'If you are using the hosted site the API server is already configured — no extra setup is needed.',
+      'If you are running SaviTools locally, start the API server and confirm it is reachable. The generator calls /api/v1/sdkgen/generate on whatever API base URL the site is configured to use.',
     ],
     usage: [
       {
@@ -652,21 +653,36 @@ export const toolDocs: ToolDocs[] = [
         steps: [
           'Select the API definition: Fluxa or CrowdPay.',
           'Choose a language tab: TypeScript, Python, Go, or cURL.',
-          'Read the install command (npm/pip/go) and the generated snippet.',
-          'Copy the code and replace API_KEY and variable placeholders with your values.',
+          'Read the install command (npm/pip/go get) shown above the snippet.',
+          'Copy the snippet. Each language reads the API key from an environment variable rather than hard-coding it: FLUXA_API_KEY or CROWDPAY_API_KEY. Set that variable in your shell or .env file before running the code.',
+          'Get your API key from the Fluxa or CrowdPay developer dashboard and export it as the named variable — never paste it directly into source files.',
+        ],
+      },
+      {
+        title: 'Configure the API key per language',
+        steps: [
+          'TypeScript / Node.js: add FLUXA_API_KEY=your_key to a .env file and load it with dotenv, or set it in your shell before running the script.',
+          'Python: export FLUXA_API_KEY=your_key in your terminal, or add it to a .env file and load it with python-dotenv.',
+          'Go: set the variable with export FLUXA_API_KEY=your_key, then os.Getenv reads it at runtime.',
+          'cURL: the snippet uses $FLUXA_API_KEY as a shell variable; set it with export FLUXA_API_KEY=your_key before running the command.',
         ],
       },
     ],
     troubleshooting: [
       {
         issue: '“Error connecting to backend”',
-        cause: 'The API server is not running on port 3001.',
-        fix: 'Start the API with npm run dev and reload the page.',
+        cause: 'The browser cannot reach the SaviTools API server at the expected path.',
+        fix: 'On the hosted site this indicates a temporary outage — try again shortly. If you are running locally, start the API server and verify it is accessible from your browser.',
       },
       {
         issue: 'Generated code returns 401',
-        cause: 'The API_KEY placeholder was not replaced with a real key.',
-        fix: 'Save a valid key in the API Playground Key Manager and paste it into the snippet.',
+        cause: 'The API key environment variable is not set, is empty, or contains an invalid key.',
+        fix: 'Obtain a valid key from the Fluxa or CrowdPay developer dashboard and export it as the environment variable named in the snippet (e.g. export FLUXA_API_KEY=your_key). Do not hard-code the key in source files.',
+      },
+      {
+        issue: 'Environment variable is not picked up at runtime',
+        cause: 'The variable was set in a different shell session, or the process was started before the variable was exported.',
+        fix: 'Set and export the variable in the same shell session that runs the code, or add it to a .env file that your language runtime loads at startup.',
       },
     ],
   },

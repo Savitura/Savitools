@@ -4,6 +4,7 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import QRCode from 'qrcode';
 import {
   Account,
   Asset,
@@ -64,6 +65,8 @@ describe('QrHandoffTool', () => {
 
   beforeEach(() => {
     getUserMedia.mockReset();
+    (QRCode.toDataURL as jest.Mock).mockReset();
+    (QRCode.toDataURL as jest.Mock).mockResolvedValue('data:image/png;base64,QUJD');
   });
 
   it('stops every track when permission resolves after unmount', async () => {
@@ -163,5 +166,61 @@ describe('QrHandoffTool', () => {
     expect(frame).toHaveAttribute('src', 'data:image/png;base64,QUJD');
     expect(screen.getByText(/Frame 1 of 1/)).toBeInTheDocument();
     expect(screen.getByText(/crc/)).toBeInTheDocument();
+  });
+
+  it('does not show a previous QR image after regenerating fails', async () => {
+    const QRCode = (await import('qrcode')).default as unknown as {
+      toDataURL: jest.Mock;
+    };
+    QRCode.toDataURL.mockResolvedValueOnce('data:image/png;base64,FIRST');
+    QRCode.toDataURL.mockRejectedValueOnce(new Error('render failed'));
+
+    render(<QrHandoffTool />);
+
+    setXdr(/^Transaction XDR/, buildEnvelope('5'));
+    await userEvent.click(screen.getByRole('button', { name: 'Generate frames' }));
+    await screen.findByAltText(/Handoff frame 1 of 1/);
+
+    setXdr(/^Transaction XDR/, buildEnvelope('6'));
+    await userEvent.click(screen.getByRole('button', { name: 'Generate frames' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('render failed'),
+    );
+    expect(screen.queryByAltText(/Handoff frame 1 of 1/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Rendering frames/)).toBeInTheDocument();
+  });
+
+  it('clears stale QR image while a regenerated set is still rendering', async () => {
+    const QRCode = (await import('qrcode')).default as unknown as {
+      toDataURL: jest.Mock;
+    };
+    let resolveSecond!: (value: string) => void;
+    QRCode.toDataURL.mockResolvedValueOnce('data:image/png;base64,FIRST');
+    QRCode.toDataURL.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveSecond = resolve;
+        }),
+    );
+
+    render(<QrHandoffTool />);
+
+    setXdr(/^Transaction XDR/, buildEnvelope('5'));
+    await userEvent.click(screen.getByRole('button', { name: 'Generate frames' }));
+    await screen.findByAltText(/Handoff frame 1 of 1/);
+
+    setXdr(/^Transaction XDR/, buildEnvelope('6'));
+    await userEvent.click(screen.getByRole('button', { name: 'Generate frames' }));
+
+    expect(screen.queryByAltText(/Handoff frame 1 of 1/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Rendering frames/)).toBeInTheDocument();
+
+    await act(async () => {
+      resolveSecond('data:image/png;base64,SECOND');
+    });
+
+    const frame = await screen.findByAltText(/Handoff frame 1 of 1/);
+    expect(frame).toHaveAttribute('src', 'data:image/png;base64,SECOND');
   });
 });
