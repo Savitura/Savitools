@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AssetControlTool } from '@/components/tools/asset-control-tool';
 import {
@@ -224,6 +224,50 @@ describe('AssetControlTool', () => {
       expect(getTrustlines).toHaveBeenLastCalledWith('AQUA', assetBIssuer, expect.any(Object)),
     );
     expect(getTrustlines).toHaveBeenCalledTimes(3);
+  });
+
+  it('retires an old trustline refresh before new asset flags resolve', async () => {
+    const oldAccount = 'G' + 'B'.repeat(55);
+    const nextIssuer = 'G' + 'C'.repeat(55);
+    type Flags = Awaited<ReturnType<typeof getAssetControlFlags>>;
+    type Trustlines = Awaited<ReturnType<typeof getAssetTrustlines>>;
+    let resolveOld!: (value: Trustlines) => void;
+    let resolveFlags!: (value: Flags) => void;
+    getTrustlines
+      .mockResolvedValueOnce({
+        asset: flags.asset, total: 0, fetched: 0, pages: 0,
+        truncated: false, trustlines: [],
+      })
+      .mockReturnValueOnce(new Promise<Trustlines>((resolve) => { resolveOld = resolve; }));
+    getFlags.mockResolvedValueOnce(flags)
+      .mockReturnValueOnce(new Promise<Flags>((resolve) => { resolveFlags = resolve; }));
+
+    render(<AssetControlTool />);
+    await loadAsset();
+    await userEvent.click(await screen.findByRole('button', { name: /apply filters/i }));
+    await userEvent.clear(screen.getByPlaceholderText('USDC'));
+    await userEvent.clear(screen.getByPlaceholderText('G… (56-character Stellar public key)'));
+    await loadAsset('AQUA', nextIssuer);
+
+    await act(async () => {
+      resolveOld({
+        asset: flags.asset, total: 1, fetched: 1, pages: 1, truncated: false,
+        trustlines: [{
+          account: oldAccount, balance: '10', limit: '20', authorized: true,
+          authorizedToMaintainLiabilities: false, clawbackEnabled: true,
+        }],
+      });
+    });
+    const shortened = `${oldAccount.slice(0, 8)}…${oldAccount.slice(-8)}`;
+    expect(screen.queryByText(shortened)).not.toBeInTheDocument();
+    const nextFlags = { ...flags, asset: { code: 'AQUA', issuer: nextIssuer }, account: nextIssuer };
+    getTrustlines.mockResolvedValueOnce({
+      asset: nextFlags.asset, total: 0, fetched: 0, pages: 0,
+      truncated: false, trustlines: [],
+    });
+    await act(async () => { resolveFlags(nextFlags); });
+    expect(screen.queryByText(shortened)).not.toBeInTheDocument();
+    expect(getTrustlines).toHaveBeenLastCalledWith('AQUA', nextIssuer, expect.any(Object));
   });
 
   it('only shows Copied after clipboard write succeeds and reports failures', async () => {
