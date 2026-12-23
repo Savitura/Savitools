@@ -177,12 +177,19 @@ export function AssetControlTool() {
   );
 
   const loadAsset = useCallback(async () => {
-    if (!canLoad) {
+    if (!canLoad || loadingAsset || busyAccount) {
       return;
     }
     const targetCode = code.trim();
     const targetIssuer = issuer.trim();
 
+    // Retire the previous asset's pending history request and unsigned preview.
+    ++trustlineRequestRef.current;
+    setLoadingTrustlines(false);
+    setPreview(null);
+    setClawbackFor(null);
+    setClawbackAmount('');
+    setEditFlagsOpen(false);
     setLoadingAsset(true);
     setLoadError(null);
     setLoadErrorCode(undefined);
@@ -210,7 +217,7 @@ export function AssetControlTool() {
     } finally {
       setLoadingAsset(false);
     }
-  }, [canLoad, code, issuer, loadTrustlines]);
+  }, [busyAccount, canLoad, code, issuer, loadingAsset, loadTrustlines]);
 
   /** Wrap an unsigned-XDR build so every row action shares one error path. */
   const runBuild = useCallback(
@@ -244,64 +251,69 @@ export function AssetControlTool() {
   );
 
   const setAuthorization = useCallback(
-    (row: AssetTrustline, authorized: boolean) =>
-      runBuild(
+    (row: AssetTrustline, authorized: boolean) => {
+      if (!loadedAsset) return;
+      return runBuild(
         row.account,
         authorized ? 'Authorize trustline' : 'Deauthorize trustline',
         () =>
-          buildSetTrustlineFlagsXdr(code.trim(), issuer.trim(), {
+          buildSetTrustlineFlagsXdr(loadedAsset.code, loadedAsset.issuer, {
             account: row.account,
             flags: { authorized },
           }),
         (operation) =>
           assetControlComposerLink({
             operationType: 'setTrustlineFlags',
-            code: code.trim(),
-            issuer: issuer.trim(),
+            code: loadedAsset.code,
+            issuer: loadedAsset.issuer,
             account: row.account,
             flags: { authorized },
           }),
-      ),
-    [code, issuer, runBuild],
+      );
+    },
+    [loadedAsset, runBuild],
   );
 
   const submitClawback = useCallback(
-    (row: AssetTrustline) =>
-      runBuild(
+    (row: AssetTrustline) => {
+      if (!loadedAsset) return;
+      return runBuild(
         row.account,
         'Clawback',
         () =>
-          buildClawbackXdr(code.trim(), issuer.trim(), {
+          buildClawbackXdr(loadedAsset.code, loadedAsset.issuer, {
             account: row.account,
             amount: clawbackAmount,
           }),
         (operation) =>
           assetControlComposerLink({
             operationType: 'clawback',
-            code: code.trim(),
-            issuer: issuer.trim(),
+            code: loadedAsset.code,
+            issuer: loadedAsset.issuer,
             account: row.account,
             amount: clawbackAmount,
           }),
       ).then((built) => {
         if (built) setClawbackFor((current) => (current === row.account ? null : current));
-      }),
-    [clawbackAmount, code, issuer, runBuild],
+      });
+    },
+    [clawbackAmount, loadedAsset, runBuild],
   );
 
   const submitAccountFlags = useCallback(async () => {
+    if (!loadedAsset) return;
     setBusyAccount('account-flags');
     setActionError(null);
     try {
-      const operation = await buildAccountFlagsXdr(code.trim(), issuer.trim(), flagDraft);
+      const operation = await buildAccountFlagsXdr(loadedAsset.code, loadedAsset.issuer, flagDraft);
       setPreview({
         key: ++previewKeyRef.current,
         title: `Set issuer flags (${operation.summary})`,
         operation,
         composerHref: assetControlComposerLink({
           operationType: 'setOptions',
-          code: code.trim(),
-          issuer: issuer.trim(),
+          code: loadedAsset.code,
+          issuer: loadedAsset.issuer,
           setFlags: Number(operation.operation.setFlags ?? 0),
           clearFlags: Number(operation.operation.clearFlags ?? 0),
         }),
@@ -314,7 +326,7 @@ export function AssetControlTool() {
     } finally {
       setBusyAccount(null);
     }
-  }, [code, issuer, flagDraft]);
+  }, [loadedAsset, flagDraft]);
 
   const rows = useMemo(() => trustlines?.trustlines ?? [], [trustlines]);
 
@@ -373,7 +385,7 @@ export function AssetControlTool() {
           <button
             type="button"
             onClick={() => void loadAsset()}
-            disabled={!canLoad || loadingAsset}
+            disabled={!canLoad || loadingAsset || busyAccount !== null}
             className="self-end inline-flex items-center gap-2 rounded-lg border border-violet-500/50 bg-violet-500/10 px-4 py-2 text-xs font-medium text-violet-200 hover:bg-violet-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {loadingAsset ? (
@@ -384,6 +396,12 @@ export function AssetControlTool() {
             Load Asset
           </button>
         </div>
+
+        {loadedAsset && (
+          <p className="mt-3 text-xs text-muted-foreground" title={loadedAsset.issuer}>
+            Loaded asset: {loadedAsset.code} / {shorten(loadedAsset.issuer)}
+          </p>
+        )}
 
         {loadError && (
           <p className="mt-3 flex items-start gap-2 text-xs text-rose-300">
@@ -486,7 +504,7 @@ export function AssetControlTool() {
               <button
                 type="button"
                 onClick={() => void submitAccountFlags()}
-                disabled={busyAccount === 'account-flags'}
+                disabled={busyAccount !== null}
                 className="mt-3 inline-flex items-center gap-2 rounded-lg border border-violet-500/50 bg-violet-500/10 px-3 py-1.5 text-xs font-medium text-violet-200 hover:bg-violet-500/20 disabled:opacity-40 transition-colors"
               >
                 {busyAccount === 'account-flags' ? (
@@ -658,7 +676,7 @@ export function AssetControlTool() {
                           <button
                             type="button"
                             onClick={() => void setAuthorization(row, false)}
-                            disabled={busyAccount === row.account}
+                            disabled={busyAccount !== null}
                             className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/10 disabled:opacity-40 transition-colors"
                           >
                             <Undo2 className="h-3 w-3" aria-hidden="true" />
@@ -668,7 +686,7 @@ export function AssetControlTool() {
                           <button
                             type="button"
                             onClick={() => void setAuthorization(row, true)}
-                            disabled={busyAccount === row.account}
+                            disabled={busyAccount !== null}
                             className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-200 hover:bg-emerald-500/10 disabled:opacity-40 transition-colors"
                           >
                             <ShieldCheck className="h-3 w-3" aria-hidden="true" />
@@ -687,7 +705,7 @@ export function AssetControlTool() {
                             <button
                               type="button"
                               onClick={() => void submitClawback(row)}
-                              disabled={busyAccount === row.account || !clawbackAmount}
+                              disabled={busyAccount !== null || !clawbackAmount}
                               className="rounded-md border border-violet-500/40 px-2 py-1 text-[11px] text-violet-200 hover:bg-violet-500/10 disabled:opacity-40 transition-colors"
                             >
                               Build
