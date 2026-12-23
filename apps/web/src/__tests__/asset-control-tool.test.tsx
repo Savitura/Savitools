@@ -68,6 +68,11 @@ describe('AssetControlTool', () => {
     await loadAsset();
     expect(await screen.findByRole('button', { name: /edit flags/i })).toBeEnabled();
     expect(getFlags).toHaveBeenCalledWith('USDC', issuer);
+    // Editing the draft must not retarget an operation for the loaded asset.
+    await userEvent.clear(screen.getByPlaceholderText('USDC'));
+    await userEvent.type(screen.getByPlaceholderText('USDC'), 'AQUA');
+    await userEvent.clear(screen.getByPlaceholderText('G… (56-character Stellar public key)'));
+    await userEvent.type(screen.getByPlaceholderText('G… (56-character Stellar public key)'), 'G' + 'C'.repeat(55));
     await userEvent.click(screen.getByRole('button', { name: /edit flags/i }));
     await userEvent.click(screen.getByRole('checkbox', { name: /authorization required/i }));
     await userEvent.click(screen.getByRole('button', { name: /build setoptions xdr/i }));
@@ -129,6 +134,8 @@ describe('AssetControlTool', () => {
     render(<AssetControlTool />);
     await loadAsset();
     await userEvent.click(await screen.findByRole('button', { name: 'Clawback' }));
+    await userEvent.clear(screen.getByPlaceholderText('USDC'));
+    await userEvent.type(screen.getByPlaceholderText('USDC'), 'AQUA');
     const amount = screen.getByPlaceholderText('amount');
     await userEvent.type(amount, '15');
     await userEvent.click(screen.getByRole('button', { name: 'Build' }));
@@ -217,6 +224,8 @@ describe('AssetControlTool', () => {
       expect(getTrustlines).toHaveBeenLastCalledWith('AQUA', assetBIssuer, expect.any(Object)),
     );
     expect(getTrustlines).toHaveBeenCalledTimes(3);
+  });
+
   it('only shows Copied after clipboard write succeeds and reports failures', async () => {
     buildFlags.mockResolvedValue({
       xdr: 'AAAA',
