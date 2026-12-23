@@ -166,10 +166,27 @@ async function generateFluxaSpec(source) {
   parsed.paths = sortObjectKeys(parsed.paths);
 
   // Normalize scalar type nuances between YAML engines (e.g. account_number string vs number in examples)
+  /**
+   * Coerce YAML-string numerics to numbers, but only when safe to do so.
+   *
+   * Some YAML parsers emit `account_number: "0123"` as a string even though
+   * the spec intends a number.  We convert those — but only when:
+   *   1. The key is `account_number` (the known offender), AND
+   *   2. The string has no leading zero (which would signal an opaque
+   *      identifier or a string-typed field that must stay a string), AND
+   *   3. The sibling `type` key — when present — is not `"string"` (schema
+   *      declaration wins over key-name heuristics).
+   */
   const normalizeScalars = (obj) => {
     if (obj && typeof obj === 'object') {
       for (const k of Object.keys(obj)) {
-        if (k === 'account_number' && typeof obj[k] === 'string' && /^\d+$/.test(obj[k])) {
+        if (
+          k === 'account_number' &&
+          typeof obj[k] === 'string' &&
+          /^\d+$/.test(obj[k]) &&
+          !/^0\d/.test(obj[k]) &&
+          obj['type'] !== 'string'
+        ) {
           obj[k] = Number(obj[k]);
         } else if (typeof obj[k] === 'object') {
           normalizeScalars(obj[k]);
@@ -304,13 +321,28 @@ async function generateCrowdPaySpec(source) {
 }
 
 function normalizeForCompare(spec) {
+  /**
+   * Mirror the generation-time coercion rules so that the comparison sees
+   * identical types on both sides.  A string is coerced to a number only
+   * when all four conditions hold:
+   *   - the key is `account_number`
+   *   - the value is an all-digit string
+   *   - the string has no leading zero (leading zeros mark opaque identifiers)
+   *   - the sibling `type` key, when present, is not `"string"`
+   */
   const normalizeScalars = (obj) => {
     if (Array.isArray(obj)) return obj.map(normalizeScalars);
     if (obj && typeof obj === 'object') {
       const out = {};
       for (const key of Object.keys(obj).sort()) {
         const value = obj[key];
-        if (key === 'account_number' && typeof value === 'string' && /^\d+$/.test(value)) {
+        if (
+          key === 'account_number' &&
+          typeof value === 'string' &&
+          /^\d+$/.test(value) &&
+          !/^0\d/.test(value) &&
+          obj['type'] !== 'string'
+        ) {
           out[key] = Number(value);
         } else {
           out[key] = normalizeScalars(value);

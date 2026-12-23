@@ -510,7 +510,7 @@ export function MultisigTool() {
                   role="progressbar"
                   aria-valuemin={0}
                   aria-valuemax={result.threshold}
-                  aria-valuenow={result.signedWeight}
+                  aria-valuenow={Math.min(result.signedWeight, result.threshold)}
                   aria-label="Weight collected against the threshold"
                   className="h-full rounded-full bg-primary"
                   style={{ width: `${Math.min(100, result.progressPercent)}%` }}

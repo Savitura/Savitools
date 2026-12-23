@@ -169,6 +169,28 @@ describe('PythonGenerator', () => {
     expect(output.match(/json=/g)).toHaveLength(3);
     expect(output).toContain('json={}');
   });
+
+  it('emits raise_for_status() for a 204 no-content response instead of calling json()', () => {
+    const output = generator.generate({
+      spec: {
+        servers: [{ url: 'https://api.example.com' }],
+        paths: {
+          '/items/{id}': {
+            delete: {
+              summary: 'Delete item',
+              parameters: [{ name: 'id', in: 'path', example: 'abc' }],
+              responses: {
+                '204': { description: 'No Content' },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(output).toContain('response.raise_for_status()');
+    expect(output).not.toContain('response.json()');
+  });
 });
 
 /**

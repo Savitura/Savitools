@@ -33,6 +33,33 @@ describe('generate-sdk-specs check', () => {
     assert.notEqual(normalizeForCompare(base), normalizeForCompare(changed));
   });
 
+  test('normalizeForCompare preserves a leading-zero account_number string as-is', () => {
+    // "0123" must not become 123 — leading zeros mark opaque identifiers
+    const a = { account_number: '0123' };
+    const b = { account_number: '0123' };
+    assert.equal(normalizeForCompare(a), normalizeForCompare(b));
+    // Confirm the value is kept as a string (not coerced to a number)
+    assert.ok(normalizeForCompare(a).includes('"0123"'));
+  });
+
+  test('normalizeForCompare preserves a string-typed example even when the value is all digits', () => {
+    // When the schema declares type: "string", the example "1000" must stay a string
+    const spec = {
+      components: {
+        schemas: {
+          Transfer: {
+            properties: {
+              amount: { type: 'string', example: '1000' },
+            },
+          },
+        },
+      },
+    };
+    const result = normalizeForCompare(spec);
+    assert.ok(result.includes('"1000"'), 'example should remain a quoted string');
+    assert.ok(!result.includes(': 1000'), 'example must not be coerced to a bare number');
+  });
+
   test('checkSpecMatch fails when committed spec differs in server metadata', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-check-'));
     const target = path.join(dir, 'spec.json');

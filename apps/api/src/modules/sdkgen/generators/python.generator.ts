@@ -119,7 +119,7 @@ export class PythonGenerator implements CodeGenerator {
       code += `response = requests.${method}(${pyLiteral(url)}, headers=headers${queryText}${bodyText})\n`;
       code += response
         ? `data: ${typeName} = response.json()\nprint(data)\n\n`
-        : `print(response.json())\n\n`;
+        : `response.raise_for_status()\n\n`;
     }
 
     return code.trim();
