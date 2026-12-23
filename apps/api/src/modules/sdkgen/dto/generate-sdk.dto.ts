@@ -18,7 +18,7 @@ export class GenerateSdkDto {
     example: '/v1/transfers',
     required: false,
     description:
-      'One path from the chosen spec, spelled exactly as the spec lists it. Omit it to generate the full SDK. A path the spec does not contain returns 404.',
+      "Optional OpenAPI path filter matching an exact key in the chosen spec's paths object (not a base URL, server URL, hostname, or full URL with a protocol such as https://api.example.com). Omit it (or pass a blank string) to generate the full SDK; null is not supported as omission. A path the spec does not contain returns 404.",
   })
   @IsOptional()
   @IsString()
