@@ -47,9 +47,7 @@ function message(err: unknown): string {
 }
 
 function shorten(account: string): string {
-  return account.length > 16
-    ? `${account.slice(0, 8)}…${account.slice(-8)}`
-    : account;
+  return account.length > 16 ? `${account.slice(0, 8)}…${account.slice(-8)}` : account;
 }
 
 /** A colour-coded flag badge: green on, amber off, red blocking. */
@@ -73,9 +71,7 @@ function FlagBadge({
       className={`rounded-lg border px-3 py-2 ${tone}`}
       title={onRetrigger ?? `${label} is ${enabled ? 'enabled' : 'disabled'}`}
     >
-      <p className="text-[10px] font-semibold uppercase tracking-widest opacity-70">
-        {label}
-      </p>
+      <p className="text-[10px] font-semibold uppercase tracking-widest opacity-70">{label}</p>
       <p className="text-xs font-medium">{onRetrigger ?? (enabled ? 'Enabled' : 'Disabled')}</p>
     </div>
   );
@@ -122,6 +118,8 @@ export function AssetControlTool() {
 
   const [flags, setFlags] = useState<AssetControlFlags | null>(null);
   const [trustlines, setTrustlines] = useState<AssetTrustlinesResult | null>(null);
+  const [loadedAsset, setLoadedAsset] = useState<{ code: string; issuer: string } | null>(null);
+  const trustlineRequestRef = useRef(0);
 
   const [authorizedFilter, setAuthorizedFilter] = useState<'' | 'true' | 'false'>('');
   const [accountFilter, setAccountFilter] = useState('');
@@ -131,7 +129,10 @@ export function AssetControlTool() {
   const [busyAccount, setBusyAccount] = useState<string | null>(null);
   const [clawbackFor, setClawbackFor] = useState<string | null>(null);
   const [clawbackAmount, setClawbackAmount] = useState('');
-  const [actionError, setActionError] = useState<{ message: string; code?: AssetControlErrorCode } | null>(null);
+  const [actionError, setActionError] = useState<{
+    message: string;
+    code?: AssetControlErrorCode;
+  } | null>(null);
 
   const [editFlagsOpen, setEditFlagsOpen] = useState(false);
   const [flagDraft, setFlagDraft] = useState({
@@ -149,21 +150,27 @@ export function AssetControlTool() {
   /** Filters go to the API, which applies them across every Horizon page. */
   const loadTrustlines = useCallback(
     async (targetCode: string, targetIssuer: string) => {
+      const requestId = ++trustlineRequestRef.current;
       setLoadingTrustlines(true);
       try {
         const result = await getAssetTrustlines(targetCode, targetIssuer, {
-          authorized:
-            authorizedFilter === '' ? undefined : authorizedFilter === 'true',
+          authorized: authorizedFilter === '' ? undefined : authorizedFilter === 'true',
           account: accountFilter.trim() || undefined,
           minBalance: minBalance === '' ? undefined : Number(minBalance),
           maxBalance: maxBalance === '' ? undefined : Number(maxBalance),
         });
-        setTrustlines(result);
+        if (trustlineRequestRef.current === requestId) {
+          setTrustlines(result);
+        }
       } catch (err: unknown) {
-        setActionError({ message: message(err), code: errorCode(err) });
+        if (trustlineRequestRef.current === requestId) {
+          setActionError({ message: message(err), code: errorCode(err) });
+        }
         return false;
       } finally {
-        setLoadingTrustlines(false);
+        if (trustlineRequestRef.current === requestId) {
+          setLoadingTrustlines(false);
+        }
       }
     },
     [authorizedFilter, accountFilter, minBalance, maxBalance],
@@ -180,6 +187,9 @@ export function AssetControlTool() {
     setLoadError(null);
     setLoadErrorCode(undefined);
     setActionError(null);
+    setFlags(null);
+    setTrustlines(null);
+    setLoadedAsset(null);
     try {
       const loadedFlags = await getAssetControlFlags(targetCode, targetIssuer);
       setFlags(loadedFlags);
@@ -189,10 +199,12 @@ export function AssetControlTool() {
         authorizationClawbackEnabled: loadedFlags.authorizationClawbackEnabled,
         authorizationImmutable: loadedFlags.authorizationImmutable,
       });
+      setLoadedAsset({ code: targetCode, issuer: targetIssuer });
       await loadTrustlines(targetCode, targetIssuer);
     } catch (err: unknown) {
       setFlags(null);
       setTrustlines(null);
+      setLoadedAsset(null);
       setLoadError(message(err));
       setLoadErrorCode(errorCode(err));
     } finally {
@@ -206,9 +218,7 @@ export function AssetControlTool() {
       account: string,
       title: string,
       build: () => Promise<AssembledAssetOperation>,
-      compose: (
-        operation: AssembledAssetOperation,
-      ) => string,
+      compose: (operation: AssembledAssetOperation) => string,
     ) => {
       setBusyAccount(account);
       setActionError(null);
@@ -274,7 +284,7 @@ export function AssetControlTool() {
             amount: clawbackAmount,
           }),
       ).then((built) => {
-        if (built) setClawbackFor((current) => current === row.account ? null : current);
+        if (built) setClawbackFor((current) => (current === row.account ? null : current));
       }),
     [clawbackAmount, code, issuer, runBuild],
   );
@@ -384,6 +394,22 @@ export function AssetControlTool() {
             </span>
           </p>
         )}
+
+        {loadedAsset && !trustlines && (
+          <button
+            type="button"
+            onClick={() => void loadTrustlines(loadedAsset.code, loadedAsset.issuer)}
+            disabled={loadingTrustlines}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs hover:border-foreground/30 disabled:opacity-40 transition-colors"
+          >
+            {loadingTrustlines ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            Apply Filters
+          </button>
+        )}
       </section>
 
       {/* Flags panel ---------------------------------------------------- */}
@@ -415,10 +441,7 @@ export function AssetControlTool() {
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             <FlagBadge label="Authorization Required" enabled={flags.authorizationRequired} />
             <FlagBadge label="Authorization Revocable" enabled={flags.authorizationRevocable} />
-            <FlagBadge
-              label="Clawback Enabled"
-              enabled={flags.authorizationClawbackEnabled}
-            />
+            <FlagBadge label="Clawback Enabled" enabled={flags.authorizationClawbackEnabled} />
             <FlagBadge
               label="Authorization Immutable"
               enabled={flags.authorizationImmutable}
@@ -429,17 +452,15 @@ export function AssetControlTool() {
           {flags.authorizationImmutable && (
             <p className="mt-3 flex items-start gap-2 text-xs text-amber-300">
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              AUTHORIZATION_IMMUTABLE is set: this issuer&apos;s flags can never be changed
-              again.
+              AUTHORIZATION_IMMUTABLE is set: this issuer&apos;s flags can never be changed again.
             </p>
           )}
 
           {editFlagsOpen && !flags.authorizationImmutable && (
             <div className="mt-4 rounded-lg border border-border/60 bg-background/40 p-3">
               <p className="mb-3 text-xs text-muted-foreground">
-                Desired state — the API diffs these against the issuer&apos;s current flags
-                and returns an unsigned <span className="font-mono">SetOptions</span>{' '}
-                transaction.
+                Desired state — the API diffs these against the issuer&apos;s current flags and
+                returns an unsigned <span className="font-mono">SetOptions</span> transaction.
               </p>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {(
@@ -519,13 +540,15 @@ export function AssetControlTool() {
             <h2 className="text-sm font-semibold">
               Trustlines
               <span className="ml-2 font-mono text-[10px] font-normal text-muted-foreground">
-                {trustlines.total} shown / {trustlines.fetched} holders /{' '}
-                {trustlines.pages} Horizon page{trustlines.pages === 1 ? '' : 's'}
+                {trustlines.total} shown / {trustlines.fetched} holders / {trustlines.pages} Horizon
+                page{trustlines.pages === 1 ? '' : 's'}
               </span>
             </h2>
             <button
               type="button"
-              onClick={() => void loadTrustlines(code.trim(), issuer.trim())}
+              onClick={() =>
+                loadedAsset && void loadTrustlines(loadedAsset.code, loadedAsset.issuer)
+              }
               disabled={loadingTrustlines}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs hover:border-foreground/30 disabled:opacity-40 transition-colors"
             >
@@ -625,9 +648,7 @@ export function AssetControlTool() {
                         <StatusBadge ok={row.authorized}>
                           {row.authorized ? 'authorized' : 'unauthorized'}
                         </StatusBadge>
-                        {row.authorizedToMaintainLiabilities && (
-                          <StatusBadge ok>ATML</StatusBadge>
-                        )}
+                        {row.authorizedToMaintainLiabilities && <StatusBadge ok>ATML</StatusBadge>}
                         {row.clawbackEnabled && <StatusBadge ok>clawback</StatusBadge>}
                       </div>
                     </td>
@@ -706,8 +727,8 @@ export function AssetControlTool() {
 
           {trustlines.truncated && (
             <p className="mt-3 text-xs text-amber-300">
-              Horizon scan stopped at {trustlines.pages} pages; narrow the filters for a
-              complete answer.
+              Horizon scan stopped at {trustlines.pages} pages; narrow the filters for a complete
+              answer.
             </p>
           )}
         </section>
@@ -721,8 +742,7 @@ export function AssetControlTool() {
               <div>
                 <h2 className="text-sm font-semibold">{preview.title}</h2>
                 <p className="text-xs text-muted-foreground">
-                  Unsigned XDR — the issuer signs it themselves. The API never holds a
-                  secret key.
+                  Unsigned XDR — the issuer signs it themselves. The API never holds a secret key.
                 </p>
               </div>
               <button
@@ -742,18 +762,13 @@ export function AssetControlTool() {
               </div>
               <div>
                 <dt className="inline font-semibold text-foreground">Source: </dt>
-                <dd className="inline font-mono">
-                  {shorten(preview.operation.sourceAccount)}
-                </dd>
+                <dd className="inline font-mono">{shorten(preview.operation.sourceAccount)}</dd>
               </div>
               <div className="sm:col-span-2">
                 <dt className="inline font-semibold text-foreground">Network: </dt>
                 <dd className="inline">
                   {preview.operation.network} (
-                  <span className="font-mono">
-                    {preview.operation.networkPassphrase}
-                  </span>
-                  )
+                  <span className="font-mono">{preview.operation.networkPassphrase}</span>)
                 </dd>
               </div>
             </dl>

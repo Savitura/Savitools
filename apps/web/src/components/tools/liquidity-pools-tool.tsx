@@ -24,9 +24,21 @@ interface AssetInput {
   issuer: string;
 }
 
+const ASSET_PATTERN = /^(?:XLM|[A-Za-z0-9]{1,12}:G[A-Z2-7]{55})$/;
+
 function assetToParam(asset: AssetInput): string {
   if (asset.type === 'native') return 'XLM';
   return `${asset.code}:${asset.issuer}`;
+}
+
+function parseAssetDraft(value: string): AssetInput | null {
+  const trimmed = value.trim();
+  if (!ASSET_PATTERN.test(trimmed)) return null;
+  if (trimmed === 'XLM') {
+    return { type: 'native', code: 'XLM', issuer: '' };
+  }
+  const [code, issuer] = trimmed.split(':');
+  return { type: 'custom', code, issuer };
 }
 
 function shortKey(key: string): string {
@@ -42,6 +54,8 @@ export function LiquidityPoolsTool() {
     code: 'USDC',
     issuer: TESTNET_USDC_ISSUER,
   });
+  const [assetADraft, setAssetADraft] = useState('XLM');
+  const [assetBDraft, setAssetBDraft] = useState(`USDC:${TESTNET_USDC_ISSUER}`);
 
   const [searchResults, setSearchResults] = useState<PoolDetails[]>([]);
   const [selectedPool, setSelectedPool] = useState<PoolDetails | null>(null);
@@ -78,13 +92,26 @@ export function LiquidityPoolsTool() {
   }, [fetchWatched]);
 
   const handleSearch = useCallback(async () => {
+    const parsedAssetA = parseAssetDraft(assetADraft);
+    const parsedAssetB = parseAssetDraft(assetBDraft);
+    if (!parsedAssetA || !parsedAssetB) {
+      setError('Use "XLM" or "CODE:ISSUER" for both assets');
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setSelectedPool(null);
     setShareValue(null);
+    setAssetA(parsedAssetA);
+    setAssetB(parsedAssetB);
 
     try {
-      const results = await searchPools(assetToParam(assetA), assetToParam(assetB), network);
+      const results = await searchPools(
+        assetToParam(parsedAssetA),
+        assetToParam(parsedAssetB),
+        network,
+      );
       setSearchResults(results);
       if (results.length === 0) {
         setError('No pools found for this asset pair');
@@ -94,7 +121,7 @@ export function LiquidityPoolsTool() {
     } finally {
       setLoading(false);
     }
-  }, [assetA, assetB, network]);
+  }, [assetADraft, assetBDraft, network]);
 
   const handleSelectPool = async (pool: PoolDetails) => {
     calcRequestRef.current += 1;
@@ -235,7 +262,10 @@ export function LiquidityPoolsTool() {
           <label className="text-sm font-medium">Asset A</label>
           <div className="flex gap-2">
             <button
-              onClick={() => setAssetA({ ...assetA, type: 'native', code: 'XLM', issuer: '' })}
+              onClick={() => {
+                setAssetA({ type: 'native', code: 'XLM', issuer: '' });
+                setAssetADraft('XLM');
+              }}
               className={`px-3 py-2 text-sm font-mono rounded-md border transition-colors ${
                 assetA.type === 'native'
                   ? 'bg-primary text-primary-foreground border-primary'
@@ -247,16 +277,8 @@ export function LiquidityPoolsTool() {
             <input
               type="text"
               placeholder="CODE:ISSUER"
-              value={assetA.type === 'custom' ? `${assetA.code}:${assetA.issuer}` : ''}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === 'XLM') {
-                  setAssetA({ type: 'native', code: 'XLM', issuer: '' });
-                } else if (val.includes(':')) {
-                  const [code, issuer] = val.split(':');
-                  setAssetA({ type: 'custom', code, issuer: issuer || '' });
-                }
-              }}
+              value={assetADraft}
+              onChange={(e) => setAssetADraft(e.target.value)}
               className="flex-1 px-3 py-2 text-sm font-mono rounded-md border border-border bg-background"
             />
           </div>
@@ -266,7 +288,10 @@ export function LiquidityPoolsTool() {
           <label className="text-sm font-medium">Asset B</label>
           <div className="flex gap-2">
             <button
-              onClick={() => setAssetB({ ...assetB, type: 'native', code: 'XLM', issuer: '' })}
+              onClick={() => {
+                setAssetB({ type: 'native', code: 'XLM', issuer: '' });
+                setAssetBDraft('XLM');
+              }}
               className={`px-3 py-2 text-sm font-mono rounded-md border transition-colors ${
                 assetB.type === 'native'
                   ? 'bg-primary text-primary-foreground border-primary'
@@ -278,16 +303,8 @@ export function LiquidityPoolsTool() {
             <input
               type="text"
               placeholder="CODE:ISSUER"
-              value={assetB.type === 'custom' ? `${assetB.code}:${assetB.issuer}` : ''}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === 'XLM') {
-                  setAssetB({ type: 'native', code: 'XLM', issuer: '' });
-                } else if (val.includes(':')) {
-                  const [code, issuer] = val.split(':');
-                  setAssetB({ type: 'custom', code, issuer: issuer || '' });
-                }
-              }}
+              value={assetBDraft}
+              onChange={(e) => setAssetBDraft(e.target.value)}
               className="flex-1 px-3 py-2 text-sm font-mono rounded-md border border-border bg-background"
             />
           </div>

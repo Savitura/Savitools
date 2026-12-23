@@ -1,7 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AssetControlTool } from '@/components/tools/asset-control-tool';
-import { buildClawbackXdr, buildAccountFlagsXdr, getAssetControlFlags, getAssetTrustlines } from '@/lib/api';
+import {
+  buildClawbackXdr,
+  buildAccountFlagsXdr,
+  getAssetControlFlags,
+  getAssetTrustlines,
+} from '@/lib/api';
 
 jest.mock('@/lib/api', () => ({
   getAssetControlFlags: jest.fn(),
@@ -24,9 +29,12 @@ const flags = {
   authorizationImmutable: false,
 };
 
-async function loadAsset() {
-  await userEvent.type(screen.getByPlaceholderText('USDC'), 'usdc');
-  await userEvent.type(screen.getByPlaceholderText('G… (56-character Stellar public key)'), issuer);
+async function loadAsset(code = 'USDC', issuerValue = issuer) {
+  await userEvent.type(screen.getByPlaceholderText('USDC'), code.toLowerCase());
+  await userEvent.type(
+    screen.getByPlaceholderText('G… (56-character Stellar public key)'),
+    issuerValue,
+  );
   await userEvent.click(screen.getByRole('button', { name: /load asset/i }));
 }
 
@@ -90,11 +98,21 @@ describe('AssetControlTool', () => {
   it('keeps a rejected clawback amount editable until the preview succeeds', async () => {
     const account = 'G' + 'B'.repeat(55);
     getTrustlines.mockResolvedValueOnce({
-      asset: flags.asset, total: 1, fetched: 1, pages: 1, truncated: false,
-      trustlines: [{
-        account, balance: '10', limit: '20', authorized: true,
-        authorizedToMaintainLiabilities: false, clawbackEnabled: true,
-      }],
+      asset: flags.asset,
+      total: 1,
+      fetched: 1,
+      pages: 1,
+      truncated: false,
+      trustlines: [
+        {
+          account,
+          balance: '10',
+          limit: '20',
+          authorized: true,
+          authorizedToMaintainLiabilities: false,
+          clawbackEnabled: true,
+        },
+      ],
     });
     const build = jest.mocked(buildClawbackXdr);
     build.mockRejectedValueOnce(new Error('Amount exceeds balance')).mockResolvedValueOnce({
@@ -133,6 +151,72 @@ describe('AssetControlTool', () => {
     expect(await screen.findByText('No flags changed')).toBeInTheDocument();
   });
 
+  it('does not retain trustlines from a previous asset and retries the loaded asset', async () => {
+    const assetAAccount = 'G' + 'B'.repeat(55);
+    const assetBIssuer = 'G' + 'C'.repeat(55);
+    const assetCIssuer = 'G' + 'D'.repeat(55);
+    const flagsB = {
+      ...flags,
+      asset: { code: 'AQUA', issuer: assetBIssuer },
+      account: assetBIssuer,
+    };
+    getFlags.mockResolvedValueOnce(flags).mockResolvedValueOnce(flagsB);
+    getTrustlines
+      .mockResolvedValueOnce({
+        asset: flags.asset,
+        total: 1,
+        fetched: 1,
+        pages: 1,
+        truncated: false,
+        trustlines: [
+          {
+            account: assetAAccount,
+            balance: '10',
+            limit: '20',
+            authorized: true,
+            authorizedToMaintainLiabilities: false,
+            clawbackEnabled: true,
+          },
+        ],
+      })
+      .mockRejectedValueOnce(new Error('B trustlines unavailable'))
+      .mockResolvedValueOnce({
+        asset: flagsB.asset,
+        total: 0,
+        fetched: 0,
+        pages: 0,
+        truncated: false,
+        trustlines: [],
+      });
+
+    render(<AssetControlTool />);
+    await loadAsset();
+    expect(
+      await screen.findByText(`${assetAAccount.slice(0, 8)}…${assetAAccount.slice(-8)}`),
+    ).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByPlaceholderText('USDC'));
+    await userEvent.clear(screen.getByPlaceholderText('G… (56-character Stellar public key)'));
+    await loadAsset('AQUA', assetBIssuer);
+
+    expect(await screen.findByText(/B trustlines unavailable/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(`${assetAAccount.slice(0, 8)}…${assetAAccount.slice(-8)}`),
+    ).not.toBeInTheDocument();
+
+    await userEvent.clear(screen.getByPlaceholderText('USDC'));
+    await userEvent.clear(screen.getByPlaceholderText('G… (56-character Stellar public key)'));
+    await userEvent.type(screen.getByPlaceholderText('USDC'), 'btc');
+    await userEvent.type(
+      screen.getByPlaceholderText('G… (56-character Stellar public key)'),
+      assetCIssuer,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /apply filters/i }));
+
+    await waitFor(() =>
+      expect(getTrustlines).toHaveBeenLastCalledWith('AQUA', assetBIssuer, expect.any(Object)),
+    );
+    expect(getTrustlines).toHaveBeenCalledTimes(3);
   it('only shows Copied after clipboard write succeeds and reports failures', async () => {
     buildFlags.mockResolvedValue({
       xdr: 'AAAA',
