@@ -1,4 +1,7 @@
+'use client';
+
 import { cn } from '@/lib/utils';
+import { localizeHref, useCurrentLocale } from '@/lib/locale-context';
 import { BookOpen } from 'lucide-react';
 import Link from 'next/link';
 import { ShareToolLink } from './share-tool-link';
@@ -12,7 +15,16 @@ interface ToolPageShellProps {
   docsHref?: string;
 }
 
-export function ToolPageShell({ title, description, children, className, docsHref }: ToolPageShellProps) {
+export function ToolPageShell({
+  title,
+  description,
+  children,
+  className,
+  docsHref,
+}: ToolPageShellProps) {
+  const locale = useCurrentLocale();
+  const resolvedDocsHref = docsHref ? localizeHref(docsHref, locale) : undefined;
+
   return (
     <main className={cn('min-h-screen bg-background', className)}>
       <div className="max-w-6xl mx-auto px-6 py-12">
@@ -23,9 +35,9 @@ export function ToolPageShell({ title, description, children, className, docsHre
           </div>
           <div className="flex items-center gap-2">
             <ShareToolLink />
-            {docsHref && (
+            {resolvedDocsHref && (
               <Link
-                href={docsHref}
+                href={resolvedDocsHref}
                 className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md border border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />

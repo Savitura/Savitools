@@ -48,9 +48,14 @@ export interface OpenApiOperation {
   responses?: Record<string, OpenApiResponse>;
 }
 
+export interface OpenApiPathItem {
+  parameters?: OpenApiParameter[];
+  [method: string]: OpenApiOperation | OpenApiParameter[] | undefined;
+}
+
 export interface OpenApiSpec {
   servers?: { url: string }[];
-  paths: Record<string, Record<string, OpenApiOperation>>;
+  paths: Record<string, OpenApiPathItem>;
   components?: { schemas?: Record<string, JsonSchema> };
 }
 
@@ -70,28 +75,12 @@ export interface OperationEntry {
 }
 
 /** Every HTTP method the generators understand. */
-export const HTTP_METHODS = new Set([
-  'get',
-  'post',
-  'put',
-  'patch',
-  'delete',
-  'head',
-  'options',
-]);
+export const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options']);
 
 /** Methods that conventionally carry a JSON request body. */
 export const METHODS_WITH_BODY = new Set(['post', 'put', 'patch']);
 
-const RESPONSE_PREFERENCE = [
-  '200',
-  '201',
-  '202',
-  '203',
-  '204',
-  '205',
-  '206',
-];
+const RESPONSE_PREFERENCE = ['200', '201', '202', '203', '204', '205', '206'];
 
 export function operationsFor(context: GeneratorContext): OperationEntry[] {
   const paths = context.endpoint
@@ -100,13 +89,40 @@ export function operationsFor(context: GeneratorContext): OperationEntry[] {
   const operations: OperationEntry[] = [];
   for (const [path, pathItem] of Object.entries(paths || {})) {
     if (!pathItem) continue;
-    for (const [method, operation] of Object.entries(pathItem)) {
-      if (HTTP_METHODS.has(method) && operation) {
-        operations.push({ path, method, operation });
+    const sharedParameters = Array.isArray(pathItem.parameters) ? pathItem.parameters : [];
+    for (const [method, candidate] of Object.entries(pathItem)) {
+      if (HTTP_METHODS.has(method) && candidate && !Array.isArray(candidate)) {
+        const operation = candidate as OpenApiOperation;
+        operations.push({
+          path,
+          method,
+          operation: {
+            ...operation,
+            parameters: mergeParameters(sharedParameters, operation.parameters),
+          },
+        });
       }
     }
   }
   return operations;
+}
+
+/**
+ * Merges path-item-level and operation-level parameters by name and location.
+ * The operation-level parameter wins when both declare the same `name` + `in`.
+ */
+export function mergeParameters(
+  shared: OpenApiParameter[] = [],
+  operation: OpenApiParameter[] = [],
+): OpenApiParameter[] {
+  const merged = new Map<string, OpenApiParameter>();
+  for (const parameter of shared) {
+    merged.set(`${parameter.in}:${parameter.name}`, parameter);
+  }
+  for (const parameter of operation) {
+    merged.set(`${parameter.in}:${parameter.name}`, parameter);
+  }
+  return [...merged.values()];
 }
 
 /** Inlines a local `$ref` (bounded) so generators can read the real schema. */
@@ -171,22 +187,15 @@ export function parameterExample(parameter: OpenApiParameter): unknown {
   return parameter.example ?? schemaExample(parameter.schema);
 }
 
-export function queryParameters(
-  operation: OpenApiOperation,
-): OpenApiParameter[] {
-  return (operation.parameters ?? []).filter(
-    (parameter) => parameter.in === 'query',
-  );
+export function queryParameters(operation: OpenApiOperation): OpenApiParameter[] {
+  return (operation.parameters ?? []).filter((parameter) => parameter.in === 'query');
 }
 
 export function requestProperties(
   operation: OpenApiOperation,
   spec?: OpenApiSpec,
 ): Record<string, JsonSchema> {
-  const schema = resolveSchema(
-    operation.requestBody?.content?.['application/json']?.schema,
-    spec,
-  );
+  const schema = resolveSchema(operation.requestBody?.content?.['application/json']?.schema, spec);
   return schema?.properties ?? {};
 }
 
@@ -204,9 +213,7 @@ export function responseSchema(
     (responses.default ? 'default' : undefined);
   const response = preferred ? responses[preferred] : undefined;
   if (!response?.content) return undefined;
-  const media =
-    response.content['application/json'] ??
-    Object.values(response.content)[0];
+  const media = response.content['application/json'] ?? Object.values(response.content)[0];
   return media?.schema ? resolveSchema(media.schema, spec) : undefined;
 }
 
@@ -215,11 +222,7 @@ function pascalCase(value: string): string {
     .replace(/[^a-zA-Z0-9]+/g, ' ')
     .trim()
     .split(/\s+/)
-    .map((part) =>
-      part.length === 0
-        ? ''
-        : part.charAt(0).toUpperCase() + part.slice(1),
-    )
+    .map((part) => (part.length === 0 ? '' : part.charAt(0).toUpperCase() + part.slice(1)))
     .join('');
 }
 
@@ -243,9 +246,7 @@ export function schemaToTypeScript(
   if (!resolved || depth > 6) return 'unknown';
   if (resolved.$ref) return refName(resolved.$ref);
   if (resolved.enum?.length) {
-    const union = resolved.enum
-      .map((value) => JSON.stringify(value))
-      .join(' | ');
+    const union = resolved.enum.map((value) => JSON.stringify(value)).join(' | ');
     return resolved.nullable ? `${union} | null` : union;
   }
 
@@ -341,11 +342,7 @@ export function schemaToPython(
 }
 
 /** Maps a schema to a Go type expression. */
-export function schemaToGo(
-  schema: JsonSchema | undefined,
-  spec?: OpenApiSpec,
-  depth = 0,
-): string {
+export function schemaToGo(schema: JsonSchema | undefined, spec?: OpenApiSpec, depth = 0): string {
   const resolved = resolveSchema(schema, spec, depth);
   if (!resolved || depth > 6) return 'interface{}';
   if (resolved.$ref) return refName(resolved.$ref);
@@ -368,10 +365,7 @@ export function schemaToGo(
 }
 
 /** True when a response schema should be emitted as a named object type. */
-export function isObjectSchema(
-  schema: JsonSchema | undefined,
-  spec?: OpenApiSpec,
-): boolean {
+export function isObjectSchema(schema: JsonSchema | undefined, spec?: OpenApiSpec): boolean {
   const resolved = resolveSchema(schema, spec);
   return (
     !resolved?.$ref &&

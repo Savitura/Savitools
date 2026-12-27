@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { ToolPageShell } from '@/components/tools/tool-page-shell';
+import { LocaleProvider } from '@/lib/locale-context';
+import { localizeHref } from '@/lib/locale-path';
 
 // Mock Next.js Link component
 jest.mock('next/link', () => {
@@ -45,6 +47,28 @@ describe('ToolPageShell', () => {
     const docsLink = screen.getByRole('link', { name: /Usage docs/i });
     expect(docsLink).toBeInTheDocument();
     expect(docsLink).toHaveAttribute('href', '/docs/test-tool');
+  });
+
+  it('keeps Spanish routing on the usage docs link under /es', () => {
+    render(
+      <LocaleProvider locale="es">
+        <ToolPageShell {...defaultProps} docsHref="/docs/test-tool" />
+      </LocaleProvider>,
+    );
+
+    expect(screen.getByRole('link', { name: /Usage docs/i })).toHaveAttribute(
+      'href',
+      '/es/docs/test-tool',
+    );
+  });
+
+  it('localizes internal hrefs without touching English, external URLs or fragments', () => {
+    expect(localizeHref('/docs/test-tool', 'es')).toBe('/es/docs/test-tool');
+    expect(localizeHref('/es/docs/test-tool', 'es')).toBe('/es/docs/test-tool');
+    expect(localizeHref('/docs/test-tool', 'en')).toBe('/docs/test-tool');
+    expect(localizeHref('/docs/test-tool')).toBe('/docs/test-tool');
+    expect(localizeHref('https://example.com/docs', 'es')).toBe('https://example.com/docs');
+    expect(localizeHref('#usage', 'es')).toBe('#usage');
   });
 
   it('does not render docs link when docsHref is not provided', () => {

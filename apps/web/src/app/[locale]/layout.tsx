@@ -8,6 +8,7 @@ import { AuthProvider } from '@/lib/auth-context';
 import { NetworkProvider } from '@/lib/network-context';
 import { CommandPaletteProvider, CommandPaletteDialog } from '@/components/command-palette';
 import { locales } from '@/i18n';
+import { LocaleProvider } from '@/lib/locale-context';
 import './globals.css';
 
 export function generateStaticParams() {
@@ -56,16 +57,18 @@ export default async function RootLayout({
     <html lang={locale} className="dark">
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
         <NextIntlClientProvider messages={messages}>
-          <AuthProvider>
-            <NetworkProvider>
-              <CommandPaletteProvider>
-                {children}
-                <CommandPaletteDialog />
-              </CommandPaletteProvider>
-            </NetworkProvider>
-          </AuthProvider>
-          <QuickstartWidget />
-          <ClientErrorNotice />
+          <LocaleProvider locale={locale}>
+            <AuthProvider>
+              <NetworkProvider>
+                <CommandPaletteProvider>
+                  {children}
+                  <CommandPaletteDialog />
+                </CommandPaletteProvider>
+              </NetworkProvider>
+            </AuthProvider>
+            <QuickstartWidget />
+            <ClientErrorNotice />
+          </LocaleProvider>
         </NextIntlClientProvider>
       </body>
     </html>

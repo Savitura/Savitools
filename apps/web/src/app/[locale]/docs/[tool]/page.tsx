@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 
 import { locales } from '@/i18n';
+import { localizeHref } from '@/lib/locale-path';
 
 const allToolDocs = toolDocs;
 
@@ -37,8 +38,12 @@ function SectionHeading({ icon, children }: { icon: React.ReactNode; children: R
   );
 }
 
-export default async function ToolDocPage({ params }: { params: Promise<{ tool: string }> }) {
-  const { tool: slug } = await params;
+export default async function ToolDocPage({
+  params,
+}: {
+  params: Promise<{ tool: string; locale?: string }>;
+}) {
+  const { tool: slug, locale = 'en' } = await params;
   const doc = allToolDocs.find((entry) => entry.slug === slug);
   if (!doc) notFound();
 
@@ -47,7 +52,7 @@ export default async function ToolDocPage({ params }: { params: Promise<{ tool: 
       <main className="min-h-screen bg-background">
         <div className="max-w-3xl mx-auto px-6 py-12">
           <Link
-            href="/docs"
+            href={localizeHref('/docs', locale)}
             className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors mb-6"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -58,7 +63,7 @@ export default async function ToolDocPage({ params }: { params: Promise<{ tool: 
             <h1 className="text-2xl font-semibold mb-2">{doc.name}</h1>
             <p className="text-sm text-muted-foreground leading-relaxed">{doc.tagline}</p>
             <Link
-              href={doc.href}
+              href={localizeHref(doc.href, locale)}
               className="inline-flex items-center gap-1.5 mt-4 text-xs font-medium px-3 py-1.5 rounded-md bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
             >
               Open {doc.name}

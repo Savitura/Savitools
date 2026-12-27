@@ -36,27 +36,28 @@ async function fundFromFriendbot(publicKey: string, baseUrl: string): Promise<vo
   }
 }
 
-async function upsertWorkspace(
-  pgClient: Client,
-  userId: string,
-  tool: string,
-  data: unknown,
-): Promise<void> {
+async function workspaceExists(pgClient: Client, userId: string, tool: string): Promise<boolean> {
   const res = await pgClient.query(`SELECT id FROM workspaces WHERE user_id = $1 AND tool = $2`, [
     userId,
     tool,
   ]);
-  if (res.rows.length > 0) {
-    await pgClient.query(`UPDATE workspaces SET data = $1 WHERE id = $2`, [
-      JSON.stringify(data),
-      res.rows[0].id,
-    ]);
-  } else {
-    await pgClient.query(
-      `INSERT INTO workspaces (id, user_id, tool, data) VALUES ($1, $2, $3, $4)`,
-      [randomUUID(), userId, tool, JSON.stringify(data)],
-    );
-  }
+  return res.rows.length > 0;
+}
+
+async function insertWorkspaceIfMissing(
+  pgClient: Client,
+  userId: string,
+  tool: string,
+  data: unknown,
+): Promise<boolean> {
+  if (await workspaceExists(pgClient, userId, tool)) return false;
+  await pgClient.query(`INSERT INTO workspaces (id, user_id, tool, data) VALUES ($1, $2, $3, $4)`, [
+    randomUUID(),
+    userId,
+    tool,
+    JSON.stringify(data),
+  ]);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,38 +217,47 @@ async function seed(argv: string[]): Promise<void> {
       ]);
     }
 
-    // Seed sandbox wallets funded via Friendbot.
+    // Seed sandbox wallets funded via Friendbot. Repeated runs keep the
+    // existing workspace (IDs, keys and any user edits) and skip funding calls.
     const testnetBase = horizonUrl('testnet');
-    console.log('Generating and funding 2 keypairs via Friendbot…');
-    const keypairs = [Keypair.random(), Keypair.random()];
-    const wallets: unknown[] = [];
+    if (await workspaceExists(pgClient, userId, 'sandbox')) {
+      console.log('sandbox workspace already exists — keeping existing wallets.');
+    } else {
+      console.log('Generating and funding 2 keypairs via Friendbot…');
+      const keypairs = [Keypair.random(), Keypair.random()];
+      const wallets: unknown[] = [];
 
-    for (let i = 0; i < keypairs.length; i++) {
-      const kp = keypairs[i];
-      await fundFromFriendbot(kp.publicKey(), testnetBase);
-      wallets.push({
-        id: randomUUID(),
-        label: `Seed Wallet ${i + 1}`,
-        publicKey: kp.publicKey(),
-        secretKey: kp.secret(),
-        createdAt: Date.now(),
-      });
+      for (let i = 0; i < keypairs.length; i++) {
+        const kp = keypairs[i];
+        await fundFromFriendbot(kp.publicKey(), testnetBase);
+        wallets.push({
+          id: randomUUID(),
+          label: `Seed Wallet ${i + 1}`,
+          publicKey: kp.publicKey(),
+          secretKey: kp.secret(),
+          createdAt: Date.now(),
+        });
+      }
+
+      await insertWorkspaceIfMissing(pgClient, userId, 'sandbox', { wallets });
     }
 
-    await upsertWorkspace(pgClient, userId, 'sandbox', { wallets });
-
-    // Seed webhook workspace.
-    const webhookConfig = {
-      endpoints: [
-        {
-          id: randomUUID(),
-          url: 'http://localhost:3000/api/webhook',
-          description: 'Local Webhook Tester',
-          events: ['*'],
-        },
-      ],
-    };
-    await upsertWorkspace(pgClient, userId, 'webhooks', webhookConfig);
+    // Seed webhook workspace unless the developer already has one.
+    if (await workspaceExists(pgClient, userId, 'webhooks')) {
+      console.log('webhooks workspace already exists — keeping existing fixtures.');
+    } else {
+      const webhookConfig = {
+        endpoints: [
+          {
+            id: randomUUID(),
+            url: 'http://localhost:3000/api/webhook',
+            description: 'Local Webhook Tester',
+            events: ['*'],
+          },
+        ],
+      };
+      await insertWorkspaceIfMissing(pgClient, userId, 'webhooks', webhookConfig);
+    }
 
     console.log('Seeded Postgres with dev user, sandbox wallets, and webhook config.');
   } finally {

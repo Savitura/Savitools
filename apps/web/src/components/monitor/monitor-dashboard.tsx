@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { Plus, Trash2, Loader2, Wifi, WifiOff } from 'lucide-react';
 import { API_ORIGIN, apiErrorMessage, apiFetch } from '@/lib/api';
@@ -45,11 +45,20 @@ export function MonitorDashboard() {
     void loadWatches();
   }, []);
 
-  useEffect(() => {
+  const socketRef = useRef<Socket | null>(null);
+
+  const connectSocket = useCallback(() => {
+    const previous = socketRef.current;
+    if (previous) {
+      previous.removeAllListeners();
+      previous.disconnect();
+    }
+
     const socket: Socket = io(API_ORIGIN, {
       withCredentials: true,
       transports: ['websocket', 'polling'],
     });
+    socketRef.current = socket;
 
     setSocketStatus('connecting');
     setSocketError(null);
@@ -105,16 +114,29 @@ export function MonitorDashboard() {
         [alert, ...current.filter((item) => item.id !== alert.id)].slice(0, 500),
       ),
     );
-
-    return () => {
-      socket.disconnect();
-    };
   }, []);
 
+  useEffect(() => {
+    connectSocket();
+    return () => {
+      socketRef.current?.removeAllListeners();
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+    };
+  }, [connectSocket]);
+
   const reconnectSocket = () => {
-    if (typeof window !== 'undefined') {
-      window.location.reload();
+    const socket = socketRef.current;
+    if (!socket) {
+      connectSocket();
+      return;
     }
+    setSocketStatus('connecting');
+    setSocketError(null);
+    // A server-initiated disconnect stops Socket.IO's automatic reconnects, so
+    // resume the same socket in place. The selected watch, feed and form state
+    // stay mounted and the listeners are still attached exactly once.
+    socket.connect();
   };
 
   const activeWatch = useMemo(
@@ -142,7 +164,9 @@ export function MonitorDashboard() {
       });
       setActiveWatchId((current) => (current === watch.id ? nextActiveId : current));
     } catch (err: unknown) {
-      setDeleteError(apiErrorMessage(err, `Failed to remove watch ${watch.label || watch.publicKey}`));
+      setDeleteError(
+        apiErrorMessage(err, `Failed to remove watch ${watch.label || watch.publicKey}`),
+      );
     } finally {
       setDeletingWatchId(null);
     }
