@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  countCompleted,
-  isAllComplete,
-  ONBOARDING_STEPS,
-  type OnboardingStepId,
-} from '@/lib/onboarding';
+import { countCompleted, isAllComplete, ONBOARDING_STEPS } from '@/lib/onboarding';
 import { cn } from '@/lib/utils';
 import { Check, ChevronRight, Circle } from 'lucide-react';
 import Link from 'next/link';
@@ -17,18 +12,12 @@ interface QuickstartChecklistProps {
 }
 
 export function QuickstartChecklist({ variant = 'card', className }: QuickstartChecklistProps) {
-  const { progress, hydrated, completeStep } = useOnboarding();
+  const { progress, hydrated } = useOnboarding();
 
   if (!hydrated) return null;
 
   const completed = countCompleted(progress);
   const allDone = isAllComplete(progress);
-
-  const handleStepClick = (stepId: OnboardingStepId) => {
-    if (stepId === 'inspect') {
-      completeStep('inspect');
-    }
-  };
 
   return (
     <div
@@ -61,7 +50,6 @@ export function QuickstartChecklist({ variant = 'card', className }: QuickstartC
             <li key={step.id}>
               <Link
                 href={step.exampleHref}
-                onClick={() => handleStepClick(step.id)}
                 className={cn(
                   'flex items-start gap-3 rounded-md p-3 text-left transition-colors',
                   'hover:bg-muted/60 border border-transparent hover:border-border',

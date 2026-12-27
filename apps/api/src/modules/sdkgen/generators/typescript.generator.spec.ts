@@ -203,6 +203,38 @@ describe('TypeScriptGenerator output type-checks (#763)', () => {
     expect(typecheck(probe)).toEqual([]);
   });
 
+  it('allocates distinct response types for colliding normalized paths', () => {
+    const output = new TypeScriptGenerator().generate({
+      spec: {
+        servers: [{ url: 'https://api.example.com' }],
+        paths: {
+          '/widgets/foo-bar': {
+            get: {
+              responses: jsonResponse({ foo: { type: 'string' } }),
+            },
+          },
+          '/widgets/foo_bar': {
+            get: {
+              responses: jsonResponse({ bar: { type: 'integer' } }),
+            },
+          },
+        },
+      },
+    });
+
+    expect(output).toContain('interface GetWidgetsFooBarResponse {');
+    expect(output).toContain('"foo": string;');
+    expect(output).toContain('interface GetWidgetsFooBarResponse2 {');
+    expect(output).toContain('"bar": number;');
+    expect(output).toContain(
+      'axios.get<GetWidgetsFooBarResponse>("https://api.example.com/widgets/foo-bar"',
+    );
+    expect(output).toContain(
+      'axios.get<GetWidgetsFooBarResponse2>("https://api.example.com/widgets/foo_bar"',
+    );
+    expect(typecheck(output)).toEqual([]);
+  });
+
   it('keeps bindings distinct when operations map to the same name', () => {
     const output = new TypeScriptGenerator().generate({
       spec: {

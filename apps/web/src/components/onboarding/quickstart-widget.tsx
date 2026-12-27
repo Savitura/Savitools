@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  countCompleted,
-  isAllComplete,
-  ONBOARDING_STEPS,
-  type OnboardingStepId,
-} from '@/lib/onboarding';
+import { countCompleted, isAllComplete, ONBOARDING_STEPS } from '@/lib/onboarding';
 import { cn } from '@/lib/utils';
 import { Check, ChevronDown, ChevronUp, Circle, X } from 'lucide-react';
 import Link from 'next/link';
@@ -13,19 +8,13 @@ import { useState } from 'react';
 import { useOnboarding } from '@/hooks/use-onboarding';
 
 export function QuickstartWidget() {
-  const { progress, dismissed, hydrated, completeStep, dismiss } = useOnboarding();
+  const { progress, dismissed, hydrated, dismiss } = useOnboarding();
   const [expanded, setExpanded] = useState(true);
 
   if (!hydrated || dismissed) return null;
 
   const completed = countCompleted(progress);
   const allDone = isAllComplete(progress);
-
-  const handleStepClick = (stepId: OnboardingStepId) => {
-    if (stepId === 'inspect') {
-      completeStep('inspect');
-    }
-  };
 
   return (
     <div className="fixed bottom-4 right-4 z-50 w-80 rounded-lg border border-border bg-background shadow-lg">
@@ -64,7 +53,6 @@ export function QuickstartWidget() {
               <li key={step.id}>
                 <Link
                   href={step.exampleHref}
-                  onClick={() => handleStepClick(step.id)}
                   className={cn(
                     'flex items-center gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60',
                     done && 'text-muted-foreground',

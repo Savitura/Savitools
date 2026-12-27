@@ -9,6 +9,8 @@ import {
   parameterExample,
   queryParameters,
   requestProperties,
+  allocateResponseTypeNames,
+  responseNameKey,
   responseSchema,
   responseTypeName,
   schemaExample,
@@ -49,9 +51,11 @@ export class GoGenerator implements CodeGenerator {
       .join('\n')}\n)\n\n`;
 
     const emittedTypes = new Set<string>();
+    const allocatedTypeNames = allocateResponseTypeNames(operations, spec);
     for (const { path, method, operation } of operations) {
       const response = responseSchema(operation, spec);
-      const typeName = responseTypeName(method, path);
+      const typeName =
+        allocatedTypeNames.get(responseNameKey(method, path)) ?? responseTypeName(method, path);
       if (response && !emittedTypes.has(typeName)) {
         emittedTypes.add(typeName);
         code += isObjectSchema(response, spec)

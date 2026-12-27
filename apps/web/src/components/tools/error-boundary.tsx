@@ -39,6 +39,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   private handleReset = () => {
     this.setState({ hasError: false, error: null });
     this.props.onReset?.();
+  };
+
+  private handleReload = () => {
     if (typeof window !== 'undefined') {
       window.location.reload();
     }
@@ -85,6 +88,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Retry
+            </button>
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md border border-border bg-background hover:bg-muted transition-colors"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reload page
             </button>
             <button
               type="button"

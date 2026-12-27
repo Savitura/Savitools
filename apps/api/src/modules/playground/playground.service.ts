@@ -548,7 +548,9 @@ export class PlaygroundService {
         userId,
         ...(query.provider ? { provider: query.provider } : {}),
       },
-      order: { createdAt: 'DESC' },
+      // `id` is an immutable unique tie-breaker: entries created in the same
+      // millisecond still have a stable order across pages.
+      order: { createdAt: 'DESC', id: 'DESC' },
       take: limit,
       skip: offset,
     });

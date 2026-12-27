@@ -232,6 +232,34 @@ export function responseTypeName(method: string, path: string): string {
   return /^[A-Za-z]/.test(name) ? name : `Response${name}`;
 }
 
+/**
+ * Allocates one distinct response type name per operation that has a response
+ * schema. Paths that normalize to the same PascalCase stem (for example
+ * `/a-b` and `/a_b`) get `Name`, `Name2`, ... in operation order, so every
+ * generated request keeps referring to its own declaration.
+ */
+export function allocateResponseTypeNames(
+  operations: OperationEntry[],
+  spec?: OpenApiSpec,
+): Map<string, string> {
+  const names = new Map<string, string>();
+  const used = new Set<string>();
+  for (const { path, method, operation } of operations) {
+    if (spec && !responseSchema(operation, spec)) continue;
+    const base = responseTypeName(method, path);
+    let name = base;
+    for (let suffix = 2; used.has(name); suffix += 1) name = `${base}${suffix}`;
+    used.add(name);
+    names.set(`${method} ${path}`, name);
+  }
+  return names;
+}
+
+/** Key for looking up an operation's allocated response type name. */
+export function responseNameKey(method: string, path: string): string {
+  return `${method} ${path}`;
+}
+
 function needsParentheses(type: string): boolean {
   return type.includes(' | ') || type.includes(' & ');
 }
