@@ -292,6 +292,63 @@ jobs:
           docker rm -f savitools-api-smoke || true
           docker compose -f docker-compose.yml down -v || true
 
+  docker-build-web:
+    name: Docker Build & Smoke (Web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t savitools-web:ci -f apps/web/Dockerfile .
+
+      - name: Boot image and verify core console page and static assets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker run --detach --name savitools-web-smoke \
+            -p 3000:3000 \
+            -e HOSTNAME=0.0.0.0 \
+            -e PORT=3000 \
+            savitools-web:ci
+
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --location --max-time 5 http://127.0.0.1:3000/ > /tmp/savitools-web-home.html; then
+              echo 'Web home page returned HTTP 200'
+
+              if ! grep -q 'Build on Stellar without the boilerplate' /tmp/savitools-web-home.html; then
+                echo 'Home page did not contain expected console content'
+                docker logs savitools-web-smoke
+                exit 1
+              fi
+
+              asset_path="$(grep -oE '/_next/static/[^"'"'"'[:space:]]+' /tmp/savitools-web-home.html | head -n 1 || true)"
+              if [ -z "$asset_path" ]; then
+                echo 'No static asset reference found on home page'
+                docker logs savitools-web-smoke
+                exit 1
+              fi
+
+              curl --fail --silent --show-error --location --max-time 10 \
+                "http://127.0.0.1:3000${asset_path}" > /dev/null
+              echo "Static asset returned HTTP 200: ${asset_path}"
+              exit 0
+            fi
+
+            if [ "$(docker inspect --format '{{.State.Status}}' savitools-web-smoke)" != running ]; then
+              docker logs savitools-web-smoke
+              exit 1
+            fi
+            sleep 2
+          done
+
+          docker logs savitools-web-smoke
+          exit 1
+
+      - name: Stop smoke container
+        if: always()
+        run: docker rm -f savitools-web-smoke || true
+
   docker-compose-config:
     name: Docker Compose Config
     runs-on: ubuntu-latest
