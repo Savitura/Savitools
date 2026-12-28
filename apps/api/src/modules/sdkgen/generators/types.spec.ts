@@ -1,4 +1,4 @@
-import { operationsFor, responseSchema } from './types';
+import { allocateResponseTypeNames, operationsFor, responseNameKey, responseSchema } from './types';
 import { CurlGenerator } from './curl.generator';
 import { GoGenerator } from './go.generator';
 import { JavaScriptGenerator } from './javascript.generator';
@@ -117,5 +117,61 @@ describe('shared OpenAPI path parameters (#891)', () => {
     expect(go).toContain('https://api.example.com/items/widget-42');
     expect(go).toContain('params.Set("q", "op-q")');
     expect(go).toContain('params.Set("limit", "10")');
+  });
+});
+
+describe('allocateResponseTypeNames', () => {
+  it('gives colliding normalized paths distinct response type names in operation order', () => {
+    const operations = operationsFor({
+      spec: {
+        paths: {
+          '/widgets/foo-bar': {
+            get: {
+              responses: { '200': { content: { 'application/json': { schema: { type: 'string' } } } } },
+            },
+          },
+          '/widgets/foo_bar': {
+            get: {
+              responses: { '200': { content: { 'application/json': { schema: { type: 'integer' } } } } },
+            },
+          },
+          '/widgets/foo.bar': {
+            get: {
+              responses: { '200': { content: { 'application/json': { schema: { type: 'boolean' } } } } },
+            },
+          },
+        },
+      },
+    });
+    const spec = {
+      paths: {
+        '/widgets/foo-bar': {
+          get: { responses: { '200': { content: { 'application/json': { schema: { type: 'string' } } } } } },
+        },
+        '/widgets/foo_bar': {
+          get: { responses: { '200': { content: { 'application/json': { schema: { type: 'integer' } } } } } },
+        },
+        '/widgets/foo.bar': {
+          get: { responses: { '200': { content: { 'application/json': { schema: { type: 'boolean' } } } } } },
+        },
+      },
+    };
+    const names = allocateResponseTypeNames(operations, spec);
+    expect(names.get(responseNameKey('get', '/widgets/foo-bar'))).toBe('GetWidgetsFooBarResponse');
+    expect(names.get(responseNameKey('get', '/widgets/foo_bar'))).toBe('GetWidgetsFooBarResponse2');
+    expect(names.get(responseNameKey('get', '/widgets/foo.bar'))).toBe('GetWidgetsFooBarResponse3');
+  });
+
+  it('does not consume a name for an operation without a response schema', () => {
+    const spec = {
+      paths: {
+        '/a-b': { get: {} },
+        '/a_b': { get: { responses: { '200': { content: { 'application/json': { schema: { type: 'string' } } } } } } },
+      },
+    };
+    const operations = operationsFor({ spec });
+    const names = allocateResponseTypeNames(operations, spec);
+    expect(names.has(responseNameKey('get', '/a-b'))).toBe(false);
+    expect(names.get(responseNameKey('get', '/a_b'))).toBe('GetABResponse');
   });
 });

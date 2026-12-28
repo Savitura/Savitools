@@ -10,6 +10,8 @@ import {
   parameterExample,
   queryParameters,
   requestProperties,
+  allocateResponseTypeNames,
+  responseNameKey,
   responseSchema,
   responseTypeName,
   schemaExample,
@@ -82,8 +84,10 @@ export class PythonGenerator implements CodeGenerator {
     const baseUrl = spec.servers?.[0]?.url || 'https://api.example.com';
     let code = `import os\nimport requests\nfrom typing import Any, Dict, List, Optional, TypedDict\n\nAPI_KEY = os.environ.get("API_KEY", "")\nheaders = {"Authorization": f"Bearer {API_KEY}"}\n\n`;
     const emittedTypes = new Set<string>();
+    const operations = operationsFor(context);
+    const allocatedTypeNames = allocateResponseTypeNames(operations, spec);
 
-    for (const { path, method, operation } of operationsFor(context)) {
+    for (const { path, method, operation } of operations) {
       const values = new Map(
         (operation.parameters ?? []).map((parameter) => [
           parameter.name,
@@ -107,7 +111,8 @@ export class PythonGenerator implements CodeGenerator {
       const bodyText = METHODS_WITH_BODY.has(method) ? `, json=${this.body(operation, spec)}` : '';
 
       const response = responseSchema(operation, spec);
-      const typeName = responseTypeName(method, path);
+      const typeName =
+        allocatedTypeNames.get(responseNameKey(method, path)) ?? responseTypeName(method, path);
       if (response && !emittedTypes.has(typeName)) {
         emittedTypes.add(typeName);
         code += isObjectSchema(response, spec)

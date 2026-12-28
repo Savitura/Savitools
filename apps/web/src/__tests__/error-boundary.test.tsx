@@ -81,22 +81,57 @@ describe('ErrorBoundary', () => {
     expect(screen.queryByText('Test error message')).not.toBeInTheDocument();
   });
 
-  it('calls onReset callback and reloads page when Retry is clicked', async () => {
+  it('resets locally and does not reload the page when Retry is clicked', async () => {
     const onReset = jest.fn();
     const testError = new Error('Reset test');
     const user = userEvent.setup();
 
     render(
-      <ErrorBoundary onReset={onReset}>
-        <ThrowingComponent error={testError} />
-      </ErrorBoundary>,
+      <div>
+        <div data-testid="sibling">Sibling state</div>
+        <ErrorBoundary onReset={onReset}>
+          <ThrowingComponent error={testError} />
+        </ErrorBoundary>
+      </div>,
     );
 
     const retryButton = screen.getByRole('button', { name: /Retry/i });
     await user.click(retryButton);
 
     expect(onReset).toHaveBeenCalledTimes(1);
+    expect(mockReload).not.toHaveBeenCalled();
+    expect(screen.getByTestId('sibling')).toBeInTheDocument();
+  });
+
+  it('calls reload only from the explicit Reload page action', async () => {
+    const testError = new Error('Reload test');
+    const user = userEvent.setup();
+
+    render(
+      <ErrorBoundary>
+        <ThrowingComponent error={testError} />
+      </ErrorBoundary>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Reload page/i }));
     expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the fallback again when Retry hits a persistent failure', async () => {
+    const testError = new Error('Persistent failure');
+    const user = userEvent.setup();
+
+    render(
+      <ErrorBoundary>
+        <ThrowingComponent error={testError} />
+      </ErrorBoundary>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Retry/i }));
+
+    expect(mockReload).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Persistent failure')).toBeInTheDocument();
   });
 
   it('navigates to home when Go home button is clicked', async () => {
@@ -199,7 +234,7 @@ describe('ErrorBoundary', () => {
     const retryButton = screen.getByRole('button', { name: /Retry/i });
     await user.click(retryButton);
 
-    // Note: In a real scenario, reload would happen, but for testing we verify the state resets
-    expect(mockReload).toHaveBeenCalled();
+    expect(mockReload).not.toHaveBeenCalled();
+    expect(screen.getByTestId('recovered')).toBeInTheDocument();
   });
 });

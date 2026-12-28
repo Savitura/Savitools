@@ -10,6 +10,8 @@ import {
   parameterExample,
   queryParameters,
   requestProperties,
+  allocateResponseTypeNames,
+  responseNameKey,
   responseSchema,
   responseTypeName,
   schemaExample,
@@ -39,8 +41,10 @@ export class TypeScriptGenerator implements CodeGenerator {
     let code = `import axios from 'axios';\n\nconst API_KEY = process.env.API_KEY ?? '';\n\n`;
     const emittedTypes = new Set<string>();
     const usedNames = new Set<string>();
+    const operations = operationsFor(context);
+    const allocatedTypeNames = allocateResponseTypeNames(operations, spec);
 
-    for (const { path, method, operation } of operationsFor(context)) {
+    for (const { path, method, operation } of operations) {
       const params = operation.parameters ?? [];
       const values = new Map(
         params.map((parameter) => [parameter.name, parameterExample(parameter)]),
@@ -62,7 +66,8 @@ export class TypeScriptGenerator implements CodeGenerator {
       const options = `{ headers: { Authorization: \`Bearer \${API_KEY}\` }${queryOptions} }`;
 
       const response = responseSchema(operation, spec);
-      const typeName = responseTypeName(method, path);
+      const typeName =
+        allocatedTypeNames.get(responseNameKey(method, path)) ?? responseTypeName(method, path);
       if (response && !emittedTypes.has(typeName)) {
         emittedTypes.add(typeName);
         code += isObjectSchema(response, spec)
